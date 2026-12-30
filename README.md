@@ -126,7 +126,8 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made a few mistakes, and the checks caught some of them, so read it before you save |
 | A whole application through Claude Code, Codex or a local model | Not yet |
 | Sending a real application | Not yet |
-| Windows | Not yet |
+| Installing on Windows, and filling the practice form there | Yes, by automatic tests. Nobody has used it on their own Windows computer yet |
+| Mac | Automatic tests are still waiting to run |
 
 ## Help out
 
