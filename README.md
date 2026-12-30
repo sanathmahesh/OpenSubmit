@@ -102,6 +102,16 @@ Before your resume goes into a form, your AI can fit it to that job: the lines t
 
 The page designs come from career-ops too.
 
+## See every application in one place
+
+Run `~/.opensubmit/opensubmit tracker`, or tell your AI "show my applications". A page opens in your browser with every application, what was sent, and what is waiting for you.
+
+- Change a status there, or tell your AI: "Acme invited me to an interview." You can also add notes, and jobs you applied to yourself, so OpenSubmit doesn't apply to them again.
+- An application with no news for 60 days shows as "No reply".
+- Only your computer can open the page, and other websites can't read it. It works while that command or your AI is open.
+
+The statuses are [career-ops'](https://github.com/career-ops-hq/career-ops) own. OpenSubmit doesn't read your email for replies yet, so nothing moves to "Interviewing" by itself.
+
 ## What it won't do
 
 - **Press Submit**, unless you switch that on. Setup asks you once, and you can change it later with `~/.opensubmit/opensubmit auto-submit on` or `off`. Only you can switch it on, by typing `yes` in a terminal. Even then it stops if anything is blank, wrong or needs you.
@@ -166,6 +176,7 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | LM Studio and llama.cpp | Not yet |
 | Codex using OpenSubmit's tools | Yes, with a local model |
 | Claude Code or Codex doing a whole application with their usual models | Not yet |
+| The applications page | Yes, in Chrome on Linux with made-up applications, including another website trying to read it. Opening it from an AI, or on a Mac or Windows, is not tried by hand yet |
 | Sending a real application | Not yet |
 | Installing on Windows, and filling the practice form there | Yes, by automatic tests. Nobody has used it on their own Windows computer yet |
 | Installing on a Mac, and filling the practice form there | Yes, by automatic tests. Nobody has told us how it went on their own Mac yet |

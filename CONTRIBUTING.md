@@ -32,6 +32,7 @@ The AI decides what to say. Plain code does the clicking, typing and checking.
 | `src/store.js` | Keeps the profile, saved answers, settings and log |
 | `src/resume.js` | Gets the words out of a PDF or Word resume |
 | `src/profile.js` | Checks a profile against the resume before it's saved |
+| `src/tracker/` | What happened to each application, and the local page that shows it |
 | `src/server.js` | The tools an AI sees, over MCP |
 | `src/local.js` | Applies with a model on your own computer |
 | `src/setup.js` | Installs OpenSubmit and connects AI apps |
