@@ -20,6 +20,9 @@ opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
 opensubmit answers            your saved visa, salary and personal answers
 opensubmit log                what you applied to, and what looks off
+opensubmit auto-login on      make Workday accounts and sign in by itself
+opensubmit accounts           which accounts it has (save, show or forget one with its job link)
+opensubmit sign-out           delete the saved Chrome logins
 opensubmit auto-submit on     let it press Submit when everything checks out
 opensubmit update             get the newest version
 
@@ -54,6 +57,7 @@ const run = async () => {
     store.saveConfig({ auto_submit: true });
     return say('Auto-submit is on. It still stops if anything is blank, wrong or needs you.');
   }
+  if (['auto-login', 'accounts', 'sign-out'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
   if (cmd === 'log') {
     const all = store.listApplications();
     if (!all.length) say('No applications yet.');

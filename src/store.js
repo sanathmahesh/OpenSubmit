@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { SECRET } from './signin.js';
 import { isPersonal, needsPerson, norm } from './rules.js';
 
 export const home = () => process.env.OPENSUBMIT_HOME || path.join(os.homedir(), '.opensubmit');
@@ -18,8 +19,7 @@ export const PROFILE_EXAMPLE = {
   work: [{ title: '', company: '', location: '', from: 'MM/YYYY', to: 'MM/YYYY', current: false, description: '' }],
   education: [{ school: '', degree: '', field: '', gpa: '', from: 'YYYY', to: 'YYYY' }],
 };
-// Passwords and one-time codes are never listed, typed or stored.
-const SECRET = /pass ?(word|code|phrase|wd)|\bpwd\b|\botp\b|one.?time.?(pin|code)|(verification|authentication|security|access|2fa|mfa|digit) ?code|^(enter |your )*pin$/i;
+// Passwords and one-time codes are never listed as a question or kept in the profile.
 export const isSecret = (f) => ['text', 'search'].includes(f.type) && f.label.length < 80 && SECRET.test(f.label);
 // Takes passwords and personal facts (gender, race, date of birth ...) out of a profile, at any depth.
 const strip = (v) => {
@@ -30,8 +30,11 @@ const strip = (v) => {
 };
 export const loadProfile = () => strip(readJson('profile.json', null));
 export const saveProfile = (p) => writeJson(file('profile.json'), strip(p));
+// Which company accounts exist. Passwords are never in here: they are in the computer's keychain.
+export const loadAccounts = () => readJson('accounts.json', {});
+export const saveAccounts = (a) => writeJson(file('accounts.json'), a);
 
-export const loadConfig = () => ({ auto_submit: false, ...readJson('config.json', {}) });
+export const loadConfig = () => ({ auto_submit: false, auto_login: false, ...readJson('config.json', {}) });
 export const saveConfig = (c) => writeJson(file('config.json'), { ...loadConfig(), ...c });
 
 // Remembers answers to ordinary questions so nobody is asked twice.

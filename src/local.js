@@ -107,7 +107,7 @@ export async function applyLocally(url, { say, ask, model, url: at, harness: h =
   let v = await h.open(url);
   for (;;) {
     if (v.state === 'login' || v.state === 'captcha' || v.state === 'unknown') {
-      const a = await ask(`${{ login: 'This company wants an account. Sign in yourself in the Chrome window', captcha: 'There is a CAPTCHA. Do it in the Chrome window', unknown: "I can't see a form yet. Get to it in the Chrome window" }[v.state]}, then press Enter (or type stop): `);
+      const a = await ask(`${v.warning ? `${v.warning}\n` : ''}${{ login: 'This company wants an account. Sign in yourself in the Chrome window', captcha: 'There is a CAPTCHA. Do it in the Chrome window', unknown: "I can't see a form yet. Get to it in the Chrome window" }[v.state]}, then press Enter (or type stop): `);
       if (/^stop$/i.test(a.trim())) return;
       v = await h.questions(); continue;
     }
