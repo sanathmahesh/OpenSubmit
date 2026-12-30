@@ -31,14 +31,14 @@ team.onclick=()=>{const l=document.createElement('div');l.setAttribute('role','l
 send.onclick=odd.onclick=()=>window.__sent++;
 next.onclick=()=>{const v=[...document.querySelectorAll('input')].map(i=>i.value);document.body.innerHTML='<h2>One more thing</h2><p>Favourite editor</p><input name=b1><button type=button onclick="window.__sent++">Send application</button>';window.__first=v};
 </script>`;
-const shadow = `<title>Tinyco</title>${top}<h1>Shadow role</h1><x-form></x-form><script>const r=document.querySelector('x-form').attachShadow({mode:'open'});r.innerHTML='<style>button{padding:8px}</style><button type=button>Begin</button>';r.querySelector('button').onclick=()=>{r.innerHTML='<label for=n>Nickname</label><input id=n><label for=p>Password hint code</label><input id=p><button type=button>Submit</button>';r.querySelector('button').onclick=()=>window.__sent++}</script>`;
+const shadow = `<title>Tinyco</title>${top}<h1>Shadow role</h1><x-form></x-form><script>const r=document.querySelector('x-form').attachShadow({mode:'open'});r.innerHTML='<style>button{padding:8px}</style><button type=button>Begin</button>';r.querySelector('button').onclick=()=>{r.innerHTML='<label for=n>Nickname</label><input id=n>'+(/code/.test(location.pathname)?'<label for=p>Password hint code</label><input id=p>':'')+'<button type=button>Submit</button>';r.querySelector('button').onclick=()=>window.__sent++}</script>`;
 
 export const start = () => new Promise((r) => {
   const s = http.createServer((q, a) => {
     a.setHeader('content-type', 'text/html');
     const p = q.url.split('?')[0];
     const pages = { '/job': job.replace('LINK', "location.href='/apply'"), '/tab': job.replace('LINK', "window.open('/apply')"), '/trap': job.replace('LINK', "location.href='https://www.linkedin.com/x'").replace('Join us in this role', 'Join the team'),
-      '/apply': form, '/shadow': shadow, '/framed': `<title>Framed</title>${top}<h1>Framed role</h1><p>Fill in the form below.</p><iframe src="/apply" width=900 height=700></iframe>` };
+      '/apply': form, '/shadow': shadow, '/shadow-code': shadow, '/framed': `<title>Framed</title>${top}<h1>Framed role</h1><p>Fill in the form below.</p><iframe src="/apply" width=900 height=700></iframe>` };
     a.statusCode = pages[p] ? 200 : 404; a.end(pages[p] || '<h1>Not here</h1>');
   }).listen(0, '127.0.0.1', () => r({ url: `http://127.0.0.1:${s.address().port}`, stop: () => { s.closeAllConnections(); s.close(); } }));
 });
