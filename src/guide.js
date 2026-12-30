@@ -15,7 +15,9 @@ const APPLIES = /\bappl(y|ication)\b|bewerben|postuler|postular|solicitar|candid
 // Nothing on the way to a form needs these, or they act in the person's name.
 const NEVER = /\b(withdraw|delete|deactivate|unsubscribe|subscribe|log ?out|sign ?out|purchase|buy|checkout|pay|donate|refer|invite|report)\b|job alert|\b(easy|quick|one.click|1.click)[ -]?apply\b|\b(with|via|using) (linked ?in|google|indeed|facebook|apple|microsoft|github|seek|xing)\b|accept (all|cookies)|allow all/i;
 // Once answers are in the form, a button is only pressed if its name says it does something harmless.
-const HARMLESS = /^([+\u2295] ?)?(add|remove|edit|upload|attach|browse|select|choose|pick|search|find|open|close|clear|show|hide|view|expand|collapse|change|replace|back|previous|cancel|dismiss|enter|write|yes|no|ok)\b|^[<>\u2039\u203a\u2190\u2192x\u00d7+\u2212-]$/i;
+const HARMLESS = /^([+\u2295] ?)?(add|remove|edit|upload|attach|browse|select|choose|pick|search|find|open|close|clear|show|hide|view|expand|collapse|change|replace|back|previous|cancel|dismiss|enter|write)\b|^[<>\u2039\u203a\u2190\u2192x\u00d7+\u2212-]$/i;
+// "Submit your application?" followed by Yes and No: here Yes is the Submit button.
+const ASKS_TO_SEND = /\b(submit|send)(ting)?\b|\b(your|the|this|my) application\b|\bready to apply\b|\bare you sure\b/i;
 const no = (why, ask) => ({ done: false, why, ...(ask ? { ask_user: true } : {}) });
 
 const picks = (t) => ['tick', 'choice'].includes(t.kind) || t.popup;
@@ -36,11 +38,12 @@ export function mayClick(t, { started, form, final }) {
   }
   if (final) return last;
   if (re(NEXT).test(t.name)) return null;
-  if (picks(t) && !t.submits) return null;
+  if (picks(t) && !t.submits) return /^(submit|send|apply)\b/i.test(t.name) ? last : null; // a menu can hold the Submit button too
+  if (ASKS_TO_SEND.test(t.about) && (started || form) && !HARMLESS.test(t.name)) return last;
   if (SENDS.test(t.name)) return last;
   if (APPLIES.test(t.name) && (started || t.boxes || form)) return last;
   if (t.submits && t.boxes && !(t.boxes === 1 && !started && /^(search|find|go)\b/i.test(t.name))) return last;
-  if (!started || t.opens || chip(t)) return null;
+  if ((!started && !form) || t.opens || chip(t)) return null; // a form can hold answers from an earlier visit
   if (HARMLESS.test(t.name)) return null;
   return 'it is not clear what that button does, and answers are already filled in. Ask the user to press it if it is needed';
 }
@@ -160,7 +163,7 @@ export async function act(h, { n, text, user_said = false }) {
   const spot = h.page.locator(`[data-opensubmit-thing="${h.token}-${target.n}"]`).first();
   const url = h.page.url();
   if (typing) {
-    h.started ||= !/^(search|find|filter|keyword|what|where|location)\b/i.test(t.name) || Boolean(s.kind === 'form' && looksFilled(s));
+    h.started ||= s.kind === 'form' || !/^(search|find|filter|keyword|what|where|location)\b/i.test(t.name);
     const failed = await h.safely(async () => {
       if (t.kind === 'list') {
         const hit = t.options.filter((o) => norm(o) === norm(value));

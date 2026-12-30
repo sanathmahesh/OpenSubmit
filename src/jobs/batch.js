@@ -3,7 +3,8 @@
 import { jobKey, listApplications, loadConfig } from '../store.js';
 import { change, read } from './files.js';
 import { company, sameTitle } from './match.js';
-import { fillIn, need, ranked } from './find.js';
+import { fillIn, ranked } from './find.js';
+import { need } from './search.js';
 import { neverOpen } from './sources.js';
 
 const DAY = 864e5;

@@ -1,7 +1,8 @@
 // The commands an AI uses to find jobs and work through them. server.js adds these to the ten that fill in a form.
 import { z } from 'zod';
 import { loadSearch, saveSearch, SEARCH_EXAMPLE } from './search.js';
-import { addFromText, coverage, isSearching, ranked, startSearch } from './find.js';
+import { addFromFile, addFromText, coverage, isSearching, ranked, startSearch } from './find.js';
+import { linkedinAlerts } from './alerts.js';
 import { batchReport, finishJob, nextJob } from './batch.js';
 
 const short = (c) => ({ boards: c.boards, checked: c.checked, left: c.left, failed: c.failed, closed_boards: c.closed_boards,
@@ -30,7 +31,9 @@ export function addJobTools(tool) {
     (a) => (Object.keys(a).length ? saveSearch(a) : loadSearch() || { empty: true, example: SEARCH_EXAMPLE }));
   tool('find_jobs', 'Look through employers\' job boards and open job feeds for jobs that fit the saved search. A first full pass takes hours, so it answers early and carries on. Always tell the user which sources failed or are not covered.', { wait_seconds: z.number().max(240).optional() }, find);
   tool('get_jobs', 'The jobs found so far, best match first. Pass an id for the whole description. Jobs marked open_yourself can only be opened by the user.', { limit: z.number().max(100).optional(), min_score: z.number().optional(), id: z.string().optional() }, listJobs);
-  tool('add_jobs', 'Add jobs from text: links the user pastes, or a LinkedIn job alert email (pasted, or read from their mail if you can). LinkedIn itself is never opened.', { text: z.string() }, ({ text }) => addFromText(text));
+  tool('linkedin_alerts', 'The LinkedIn job alerts the user should turn on for their saved search. Give them the links one at a time to open in their own browser, never open them yourself, and pass turned_on once they say an alert is on. For other job titles, ask the user and add them with save_search first.',
+    { turned_on: z.array(z.number().int()).optional().describe('alert numbers'), turned_off: z.array(z.number().int()).optional(), most: z.number().int().min(1).max(20).optional() }, linkedinAlerts);
+  tool('add_jobs', 'Add jobs from text: links the user pastes, or a LinkedIn job alert email they paste or save as a file. LinkedIn itself is never opened.', { text: z.string().optional(), file: z.string().optional().describe('full path to a saved .eml or .txt') }, ({ text, file }) => (file ? addFromFile(file) : addFromText(text || '')));
   tool('next_job', 'The next job to apply to: the best one at or above the match threshold, if the daily cap allows. Apply to it, then call finish_job.', {}, () => nextJob());
   tool('finish_job', 'Say how a job from next_job ended. "submitted" only counts if the application log agrees. "again" puts it back on the list. Leave out the id to see today\'s batch.',
     { id: z.string().optional(), result: z.enum(['submitted', 'ready', 'skipped', 'closed', 'needs_user', 'again']).optional(), note: z.string().optional().describe('why it was skipped, or what the user must answer') },
