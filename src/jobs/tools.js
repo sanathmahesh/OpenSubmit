@@ -1,0 +1,38 @@
+// The commands an AI uses to find jobs and work through them. server.js adds these to the ten that fill in a form.
+import { z } from 'zod';
+import { loadSearch, saveSearch, SEARCH_EXAMPLE } from './search.js';
+import { addFromText, coverage, isSearching, ranked, startSearch } from './find.js';
+import { batchReport, finishJob, nextJob } from './batch.js';
+
+const short = (c) => ({ boards: c.boards, checked: c.checked, left: c.left, failed: c.failed, closed_boards: c.closed_boards,
+  sources: c.sources.filter((s) => s.checked || s.failed || s.stopped).map((s) => ({ source: s.source, checked: s.checked, of: s.boards, ...(s.failed ? { failed: s.failed, why: s.why } : {}), ...(s.partly_read ? { partly_read: s.partly_read } : {}), ...(s.stopped ? { stopped: s.stopped } : {}) })),
+  not_covered: c.not_covered });
+
+export function listJobs({ limit = 25, min_score = 0, id } = {}) {
+  const all = ranked();
+  if (id) { const j = all.find((x) => x.id === id); return j ? { ...j, posted: j.posted && new Date(j.posted).toISOString().slice(0, 10) } : { message: 'No job with this id on the list.' }; }
+  const show = all.filter((j) => j.score >= min_score);
+  return { total: all.length, shown: Math.min(limit, show.length), match_threshold: loadSearch().match_threshold, searching_now: isSearching(),
+    jobs: show.slice(0, limit).map((j) => ({ id: j.id, score: j.score, title: j.title, company: j.company, place: j.location || 'not stated', url: j.url, why: j.why, found_on: j.sources, ...(j.direct ? {} : { open_yourself: true }) })) };
+}
+export async function find({ wait_seconds = 45 } = {}) {
+  const run = startSearch();
+  run.done.catch(() => {}); // the search goes on after this answer, so a late failure must not stop the server
+  const done = await Promise.race([run.done.then(() => true), new Promise((r) => { const t = setTimeout(() => r(false), wait_seconds * 1000); t.unref?.(); })]);
+  const c = coverage();
+  return { state: done ? 'finished' : 'still_searching', checked_now: run.checked, new_jobs: run.found, message: done ? 'Every board that was due has been tried. Tell the user what failed and what is not covered.' : `Still going: ${c.left} boards left. It carries on while this is open, and picks up where it stopped next time. Call get_jobs for the list so far.`, coverage: short(c) };
+}
+
+export function addJobTools(tool) {
+  const list = z.array(z.string()).optional();
+  tool('save_search', 'Save what jobs the user wants. Call it with nothing to see the saved search. Take skills from their resume, and ask the user for the rest: never guess places, pay or level. Raise daily_cap or lower match_threshold only when the user says so.',
+    { titles: list, not_titles: list, levels: z.array(z.enum(['intern', 'entry', 'senior', 'lead', 'executive'])).optional(), places: list, remote: z.enum(['yes', 'no', 'only']).optional(), countries: list, skills: list, years: z.number().nullable().optional(), min_salary: z.number().nullable().optional(), currency: z.string().optional(), skip_if_says: list.describe('leave out jobs whose description has any of these words'), not_companies: list, first_companies: list, posted_within_days: z.number().nullable().optional(), match_threshold: z.number().optional(), daily_cap: z.number().optional(), company_cap: z.number().optional() },
+    (a) => (Object.keys(a).length ? saveSearch(a) : loadSearch() || { empty: true, example: SEARCH_EXAMPLE }));
+  tool('find_jobs', 'Look through employers\' job boards and open job feeds for jobs that fit the saved search. A first full pass takes hours, so it answers early and carries on. Always tell the user which sources failed or are not covered.', { wait_seconds: z.number().max(240).optional() }, find);
+  tool('get_jobs', 'The jobs found so far, best match first. Pass an id for the whole description. Jobs marked open_yourself can only be opened by the user.', { limit: z.number().max(100).optional(), min_score: z.number().optional(), id: z.string().optional() }, listJobs);
+  tool('add_jobs', 'Add jobs from text: links the user pastes, or a LinkedIn job alert email (pasted, or read from their mail if you can). LinkedIn itself is never opened.', { text: z.string() }, ({ text }) => addFromText(text));
+  tool('next_job', 'The next job to apply to: the best one at or above the match threshold, if the daily cap allows. Apply to it, then call finish_job.', {}, () => nextJob());
+  tool('finish_job', 'Say how a job from next_job ended. "submitted" only counts if the application log agrees. "again" puts it back on the list. Leave out the id to see today\'s batch.',
+    { id: z.string().optional(), result: z.enum(['submitted', 'ready', 'skipped', 'closed', 'needs_user', 'again']).optional(), note: z.string().optional().describe('why it was skipped, or what the user must answer') },
+    ({ id, result, note }) => (id && result ? finishJob({ id, result, note }) : batchReport()));
+}
