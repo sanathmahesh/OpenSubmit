@@ -15,7 +15,7 @@ export const QUESTIONS = [
   { key: 'salary', ask: 'What yearly salary do you want? Write it the way it should appear on forms, for example 120000.' },
   { key: 'background_check', ask: 'Are you willing to have a background check?', options: ['Yes', 'No'] },
   { key: 'over_18', ask: 'Are you 18 or older?', options: ['Yes', 'No'] },
-  { key: 'terms', ask: 'May OpenSubmit tick these boxes on job applications for you, without asking each time?\n  - "I agree to the terms and conditions" of the application or the job site\n  - "I have read the privacy notice", and using your details for the application\n  - "My answers are true and complete"\nThe text of each one is saved in the log. It still stops for anything else, such as arbitration, a non-compete, a background check, marketing or a signature.', options: ['Yes', 'No'] },
+  { key: 'terms', ask: 'May OpenSubmit tick these boxes on job applications for you, without asking each time?\n  - "I agree to the terms and conditions" of the application or the job site\n  - "I have read the privacy notice", and using your details for the application, also by companies that help with hiring\n  - "My answers are true and complete"\nThe text of each one is saved in the log. It still stops for anything else, such as arbitration, a non-compete, a background check, marketing or a signature.', options: ['Yes', 'No'] },
   { key: 'gender', ask: 'What is your gender?', options: ['Man', 'Woman', 'Non-binary', SKIP] },
   { key: 'race', ask: 'What is your race?', options: ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'Native Hawaiian or Other Pacific Islander', 'White', 'Two or more races', SKIP] },
   { key: 'hispanic', ask: 'Are you Hispanic or Latino?', options: ['Yes', 'No', SKIP] },
@@ -181,31 +181,57 @@ export function standingAnswer(field, saved = loadStanding()) {
 }
 
 // Consent boxes. The person gave one standing OK for the three ordinary kinds: application terms, privacy notices, and "my answers are true".
-// Never one of those, whatever else the text says.
-const UNUSUAL = /arbitrat|compet|solicit|class action|\bjury|\bwaiv|\breleas|indemnif|liabilit|marketing|promotion|newsletter|subscri|talent|future|other (jobs?|roles?|positions?|opportunit)|\bsms\b|text messag|whatsapp|\bcalls?\b|phone|background|credit|consumer|investigat|\bdrug|medical|criminal|\breferences?\b|(former|previous|current|past) employer|\bsign|initials|third.part|affiliate|partner|transfer|\bsell|\brecord|video|\bai\b|automated|biometric|disclosure|confidential|\bassign|\bfees?\b|\bpay|salary|relocat|sponsor|\bvisa|legally|sensitive|special categor|\bretain|\bkeep|\bstore|\bat.will\b|\bopt\b|\bnot\b|n't\b|unless|except/i;
-// Even then, every word has to be one that ordinary boxes use. One unknown word, other than the company's name, and the person decides.
+// Never ticked when any of this appears anywhere in the text.
+const UNUSUAL = /arbitrat|compet(e|ition)\b|solicit|class.action|\bjury|\bwaiv|\breleas(e|es|ing) |indemnif|liabilit|marketing|advertis|promotion|newsletter|subscri|talent (pool|communit|network|pipeline|database|bank)|(future|other|new) (jobs?|roles?|positions?|openings?|vacanc|opportunit)|\bsms\b|text.messag|texts\b|whatsapp|\bcalls?\b|phone|credit|consumer report|investigative|\bdrug|medical|criminal|\breferences?\b|(former|previous|current|past) employer|signature|\bsign(s|ed|ing)?\b|initials|\brecord(ed|ing|s)|video|biometric|non.?disclosure|confidential|\bassign|\bfees?\b|\bpay|salary|relocat|sponsor|\bvisa|legally|sensitive|special categor|\bon file\b|\bat.will\b|\bopt\b|unless|except|\b(i|you) (do|will|can|could|would|may|am|are)(n't| not)\b/i;
+// The words of a short, ordinary box.
 const ORDINARY = new Set(`a an the this that these those all any each and or of to in on for with by from at as is are be been was were will would may can has have had it its i my me we us our you your
   yes check checking tick ticking click clicking select box checkbox button above below following statement statements confirm confirming acknowledge accept agree agreeing certify declare attest affirm hereby consent understand understood read reviewed bound abide comply
   terms term conditions condition use service website site agreement policy policies privacy notice notices statement data protection candidate candidates applicant applicants applicant's recruitment recruiting hiring job jobs career careers employment position role application applications applying apply process processing processed collect collection collected using used purpose purposes personal information details described outlined set out accordance according
-  answers answer responses response given provided provide providing submitted submitting submit contained included resume cv materials documents form true accurate correct complete completed truthful best knowledge belief false misleading incomplete inaccurate untrue omission omissions misrepresentation misrepresentations falsification facts material result lead grounds cause rejection refusal disqualification dismissal termination withdrawal offer consideration considered further if discovered later company employer inc llc ltd corp gmbh`.split(/\s+/));
+  answers answer responses response given provided provide providing submitted submitting submit contained included including attachments resume cv materials documents form true accurate correct complete completed truthful best knowledge belief false misleading incomplete inaccurate untrue omission omissions misrepresentation misrepresentations falsification facts material result lead grounds cause rejection refusal disqualification dismissal termination withdrawal offer consideration considered further if discovered later company employer inc llc ltd corp gmbh`.split(/\s+/));
 const SUBJECT = /\bterms\b|privacy|data protection|personal (data|information|details)|\b(true|truthful|accurate|correct)\b/i;
 
-// May this box be ticked on the strength of the standing OK? field.about is the text the box refers to, when it isn't in the label.
-export function standingConsent(field, saved = loadStanding()) {
-  if (saved.terms !== 'Yes' || field?.type !== 'checkbox' || !field.label) return false;
-  const text = [field.label, field.about].filter(Boolean).join('\n').normalize('NFKC').replace(/[\u2018\u2019]/g, "'");
-  const around = `${field.section || ''} ${field.step || ''}`;
-  // Too long, or cut short on the way here, means part of it was never looked at.
-  if (text.length > 2000 || /\.\.\.|\u2026/.test(text)) return false;
-  if (UNUSUAL.test(text) || UNUSUAL.test(around) || OTHERS.test(around) || isPersonal({ label: text, section: field.section, step: field.step })) return false;
-  if (!SUBJECT.test(text)) return false; // "I agree" or "the statement above", with nothing to say what that is
+// A sentence made of ordinary words only, apart from one name used like a company's: "Acme's terms", "Acme Privacy Policy", "a job with Acme".
+const ordinary = (text) => {
   const unknown = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'&-]*/gu) || []).filter((w) => !ORDINARY.has(w.toLowerCase()) && !ORDINARY.has(w.toLowerCase().replace(/'s$/, '')));
   const company = new Set(unknown.map((w) => w.replace(/'s$/, '')));
-  if (company.size > 1 || /https?:|www\./i.test(text)) return false;
-  // It has to be used like a company's name: "Acme's terms", "Acme Privacy Policy", "a job with Acme". Not "the terms and Bylaws".
+  if (company.size > 1 || !unknown.every((w) => /^\p{Lu}/u.test(w))) return false;
   const [name] = company;
   if (!name) return true;
   if (!/^[A-Z][A-Za-z0-9&-]*$/.test(name)) return false;
   const uses = text.split(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, 'u'));
   return uses.slice(1).every((after, i) => /^'s\b/.test(after) || /^ (candidate|applicant|recruitment|job|privacy|terms|website|site|data protection)\b/i.test(after) || /\b(with|by|at|from|for) $/i.test(uses[i]));
+};
+const AGREES = /\b(i|we|you|applicants?|candidates?)\b.{0,30}\b(agree|consent|authori[sz]e|accept|acknowledge|certify|confirm|permit|allow|understand|declare|attest|affirm|grant|promise|undertake|commit)\b|\b(agree(ing)?|consent(ing)?|authori[sz](e|ing|ation)|accept(ing)?|permission|grant(ing|s)?)\b/i;
+const DUTY = /\b(must|shall|required|obligat|owe|repay|reimburse|bound|forfeit|penalt|binding|dispute|court|governing law)/i;
+const ABOUT_DATA = /\b(your|my|the|applicants?'?|candidates?'?|personal) (personal )?(information|data|details)\b|privacy (policy|notice|statement)/i;
+const HIRING = /recruit|hiring|applica(nt|tion)|candidate|employment|privacy (policy|notice|statement)|described in/i;
+// "such as conducting background checks" only says what a vendor may do. Asking the person to authorize one is different, and is not let through.
+const EXAMPLE = /(third part(y|ies)|vendors?|providers?)([^.]*)\((such as|for example|e\.?g\.?,?|including)[^()]*\)/i;
+
+const fine = (sentence) => {
+  if (ordinary(sentence)) return true;
+  const s = sentence.replace(EXAMPLE, '$1$3');
+  if (/background|investigat|screening/i.test(s) || DUTY.test(s)) return false;
+  if (/\b(ai|artificial intelligence|automated)\b/i.test(s)) return /\b(human|person|people)\b.{0,40}\b(mak|decid|review)/i.test(s) && !AGREES.test(s); // only when people decide
+  if (/\b(sell|sold|sale)\b/i.test(s) && !/\b(not|never) (sell|sold)\b/i.test(s)) return false;
+  if (AGREES.test(s)) {
+    // Agreeing to how the application's own data is used, and to nothing else in the same breath.
+    const m = s.match(/^(yes, )?i (hereby )?(consent to|agree to|accept|acknowledge|understand|understand and agree)( that)? (the )?(processing|collection|use|collection and use|collection, use|information i provide|my (personal )?(information|data))\b(.*)$/i);
+    return Boolean(m) && ABOUT_DATA.test(`the ${m[6]} ${s}`) && HIRING.test(s) && !AGREES.test(m[9]) && !/\band (also |i |to |that |for me )/i.test(m[9].replace(/\band for (fraud|recruit|hiring|the hiring|the recruit)/gi, ''));
+  }
+  // Otherwise it only describes how the company handles the application's data.
+  return ABOUT_DATA.test(s) && (HIRING.test(s) || /\bpersonal\b|\b(vendors?|providers?)\b/i.test(s)) && /\b(will|may|does|do|is|are|collects?|uses?|process(es)?|see)\b/i.test(s) && !/\b(i|you) (will|may|shall|am|are)\b/i.test(s);
+};
+
+// May this box be ticked on the strength of the standing OK? field.about is the text the box refers to, when it isn't in the label.
+// Every sentence has to be one of the ordinary kinds. One that isn't, and the person decides.
+export function standingConsent(field, saved = loadStanding()) {
+  if (saved.terms !== 'Yes' || field?.type !== 'checkbox' || !field.label) return false;
+  const text = [field.about, field.label].filter(Boolean).join('\n').normalize('NFKC').replace(/[\u2018\u2019]/g, "'");
+  const around = `${field.section || ''} ${field.step || ''}`;
+  // Too long, or cut short on the way here, means part of it was never looked at.
+  if (text.length > 4000 || /\.\.\.|\u2026|https?:|www\./i.test(text)) return false;
+  if (UNUSUAL.test(text) || UNUSUAL.test(around) || OTHERS.test(around) || isPersonal({ label: text, section: field.section, step: field.step })) return false;
+  if (!SUBJECT.test(text)) return false; // "I agree" or "the statement above", with nothing to say what that is
+  return text.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => /[\p{L}\p{N}]/u.test(x)).every(fine);
 }
