@@ -35,6 +35,7 @@ The AI decides what to say. Plain code does the clicking, typing and checking.
 | `src/tracker/` | What happened to each application, and the local page that shows it |
 | `src/server.js` | The tools an AI sees, over MCP |
 | `src/local.js` | Applies with a model on your own computer |
+| `src/schedule/` | The daily run: when it's due, the computer's scheduler, and starting an AI with nobody there |
 | `src/setup.js` | Installs OpenSubmit and connects AI apps |
 | `src/cli.js` | The `opensubmit` command |
 | `test/fake-workday.js` | A pretend Workday that misbehaves like the real one |

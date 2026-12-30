@@ -7,6 +7,7 @@ import { loadConfig, loadProfile, saveProfile, PROFILE_EXAMPLE } from './store.j
 import { checkProfile, describeProfile } from './profile.js';
 import { readResume } from './resume.js';
 import { letterLocally, tailorLocally } from './tailor/local.js';
+import { settings } from './tailor/documents.js';
 
 const PLACES = ['http://127.0.0.1:11434/v1', 'http://127.0.0.1:1234/v1', 'http://127.0.0.1:8080/v1']; // Ollama, LM Studio, llama.cpp
 const getJson = async (u, ms = 3000) => { const r = await fetch(u, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error(`${u} said ${r.status}`); return r.json(); };
@@ -113,12 +114,16 @@ export async function findForm(m, h, say) {
 // Skills and other search lists take several answers too.
 const value = (q, v) => (q?.type === 'choices' || (q?.type === 'search' && v.includes(';')) ? v.split(/\s*;\s*/).filter(Boolean) : v);
 
-export async function applyLocally(url, { say, ask, model, url: at, harness: h = new Harness() }) {
-  const m = await findModel({ url: at, model });
-  say(`Using ${m.model} at ${m.base}${m.ids.length > 1 && !model ? ` (pick another with --model: ${m.ids.join(', ')})` : ''}`);
+// away: nobody is there, so every question is left blank and anything that needs a person ends it.
+// ai: false goes without a model and uses the answers from an earlier try instead.
+export async function applyLocally(url, { say, ask, model, url: at, harness: h = new Harness(), away = false, ai = true, earlier = {} }) {
+  if (away) ask = async () => '';
+  const m = ai ? await findModel({ url: at, model }) : null;
+  if (m) say(`Using ${m.model} at ${m.base}${m.ids.length > 1 && !model ? ` (pick another with --model: ${m.ids.join(', ')})` : ''}`);
   const yes = async (q) => /^y(es)?$/i.test((await ask(`${q} (y/n) `)).trim());
 
   if (!loadProfile()) {
+    if (away || !m) throw new Error('There is no saved profile yet');
     const file = loadConfig().resume || await ask('No profile yet. Drag your resume here and press Enter: ');
     say('Reading your resume. A small model can take a few minutes.');
     const r = await profileFromResume(m, file);
@@ -130,7 +135,7 @@ export async function applyLocally(url, { say, ask, model, url: at, harness: h =
     if (r.problems.length) return say('Saved. Fix the lines above, then run this again.');
   }
 
-  let v = await h.open(url); let searched = false;
+  let v = await h.open(url); let searched = !m;
   for (;;) {
     if (['unknown', 'job'].includes(v.state) && !searched) {
       searched = true; say(`OpenSubmit doesn't know this site, so ${m.model} will look for the form.`);
@@ -139,36 +144,42 @@ export async function applyLocally(url, { say, ask, model, url: at, harness: h =
       continue;
     }
     if (v.state === 'login' || v.state === 'captcha' || v.state === 'unknown' || v.state === 'job') {
+      if (away) return say(`Stopped: ${v.message || v.state}`);
       const a = await ask(`${v.warning ? `${v.warning}\n` : ''}${{ login: 'This company wants an account. Sign in yourself in the Chrome window', captcha: 'There is a CAPTCHA. Do it in the Chrome window', unknown: "I can't see a form yet. Get to it in the Chrome window", job: "I can't see a form yet. Get to it in the Chrome window" }[v.state]}, then press Enter (or type stop): `);
       if (/^stop$/i.test(a.trim())) return;
       v = await h.questions(); continue;
     }
     if (v.state !== 'form') break;
     say(`\n${v.page || v.job}`);
-    const helper = { say, ask, think: (system, user, schema) => askModel(m, system, user, schema) };
-    await tailorLocally(h, helper); await letterLocally(h, helper);
-    await fillPage(m, h, say, ask);
+    // With nobody there to see a reworded resume, the person's own file is used, unless they switched that review off.
+    if (m && !(away && settings().review)) {
+      const helper = { say, ask, think: (system, user, schema) => askModel(m, system, user, schema) };
+      await tailorLocally(h, helper); await letterLocally(h, helper);
+    } else if (h.log?.rec.documents?.resume) h.tailors = true; // made for this job in an earlier run
+    await fillPage(m, h, say, ask, earlier);
     const before = v.page;
     v = await h.next();
     if (v.state === 'form' && v.errors_on_page && v.page === before) {
       say(`The site did not accept this page:\n- ${v.errors_on_page.join('\n- ')}`);
+      if (away) return;
       const a = await ask('Fix it in the Chrome window, then press Enter (or type stop): ');
       if (/^stop$/i.test(a.trim())) return;
     }
   }
-  if (!['review', 'last_page'].includes(v.state)) return say(v.message || v.state);
+  if (!['review', 'last_page'].includes(v.state)) { say(v.message || v.state); return v.state; }
   if (loadConfig().auto_submit) {
     const s = await h.submit();
     say(s.state === 'submitted' ? 'Submitted.' : `Not submitted: ${(s.why || [s.message]).join('; ')}`);
     if (s.state === 'submitted') return h.close();
   }
+  if (away) return;
   await ask('\nCheck everything in the Chrome window and press Submit there. Then come back and press Enter: ');
   const end = await h.markSubmitted();
   say(end.state === 'submitted' ? `Recorded in ${end.record}` : 'I could not see a confirmation page, so the log does not say submitted.');
   await h.close();
 }
 
-export async function fillPage(m, h, say, ask) {
+export async function fillPage(m, h, say, ask, earlier = {}) {
   const auto = await h.autofill();
   if (auto.filled?.length) say(`✓ Filled ${auto.filled.length} from your profile`);
   for (const p of auto.problems || []) say(`  Left blank: ${p.id || ''} ${p.why}`);
@@ -178,9 +189,10 @@ export async function fillPage(m, h, say, ask) {
   const v = await h.questions();
   const open = v.questions.filter((q) => !q.value && !tried.has(q.id) && q.type !== 'file' && !/^(Work Experience|Education)\b.* \/ /.test(q.id));
   const forAi = open.filter((q) => !q.ask_user);
-  let answers = Object.fromEntries(forAi.filter((q) => q.answer_used_before !== undefined).map((q) => [q.id, q.answer_used_before]));
+  const before = earlier[v.page || 'form'] || {};
+  let answers = Object.fromEntries(forAi.filter((q) => (before[q.id] ?? q.answer_used_before) !== undefined).map((q) => [q.id, before[q.id] ?? q.answer_used_before]));
   const fresh = forAi.filter((q) => !(q.id in answers));
-  if (fresh.length) { say(`Asking ${m.model} about ${fresh.length} question${fresh.length > 1 ? 's' : ''}...`); answers = { ...answers, ...(await answerQuestions(m, fresh, profile, v.job)) }; }
+  if (m && fresh.length) { say(`Asking ${m.model} about ${fresh.length} question${fresh.length > 1 ? 's' : ''}...`); answers = { ...answers, ...(await answerQuestions(m, fresh, profile, v.job)) }; }
 
   const said = [];
   const put = async (some) => {
@@ -189,7 +201,7 @@ export async function fillPage(m, h, say, ask) {
   };
   let ids = Object.keys(answers);
   if (ids.length) {
-    say('Its answers:'); ids.forEach((id, i) => say(`  ${i + 1}. ${id}\n     ${answers[id]}`));
+    say(m ? 'Its answers:' : 'Answers from last time:'); ids.forEach((id, i) => say(`  ${i + 1}. ${id}\n     ${answers[id]}`));
     for (;;) {
       const a = (await ask('Press Enter to use these, or type a number to change one: ')).trim();
       if (!a) break;

@@ -102,6 +102,22 @@ Before your resume goes into a form, your AI can fit it to that job: the lines t
 
 The page designs come from career-ops too.
 
+## Let it run by itself
+
+```
+~/.opensubmit/opensubmit schedule 8:00
+```
+
+Every day at that time it looks for new jobs, applies to the best ones and leaves you a short summary. Add `--days weekdays` for fewer days, or `--with codex` to choose the AI. `schedule off` stops it.
+
+- Your computer has to be on, with you logged in. If it was asleep or off, the run starts when you're back that day. A closed laptop pauses it.
+- Your daily limit and your auto-submit choice still count. With auto-submit off, it fills applications in and sends nothing.
+- Anything that needs you is set aside. `finish` opens each one again, already filled in, and asks only what's missing. `summary` shows what the last run did.
+- Each job gets a fresh start of your own Claude Code, Codex or local model, with OpenSubmit's form tools only: no files, no commands and no web access. It can't answer as if it were you, and it sends your own resume, not a reworded one, unless you ran `tailoring review off`.
+- Setting it up tries everything once, without applying to anything, so you find out about a missing sign-in or permission then and not at 8 in the morning.
+
+**Your AI plan.** Runs use the AI's own sign-in and count towards your plan's limits. Anthropic says [`claude -p` draws from your subscription's limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan), which [assume ordinary, individual use](https://code.claude.com/docs/en/legal-and-compliance). OpenAI [recommends an API key for automatic runs](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md). A model on your own computer has no such limits. These rules change, so check them yourself.
+
 ## See every application in one place
 
 Run `~/.opensubmit/opensubmit tracker`, or tell your AI "show my applications". A page opens in your browser with every application, what was sent, and what is waiting for you.
@@ -176,6 +192,7 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | LM Studio and llama.cpp | Not yet |
 | Codex using OpenSubmit's tools | Yes, with a local model |
 | Claude Code or Codex doing a whole application with their usual models | Not yet |
+| A scheduled run with the real Claude Code and Codex programs | Partly. They worked through a practice form with nobody there, with a pretend model giving set answers. Not yet with a signed-in account |
 | The applications page | Yes, in Chrome on Linux with made-up applications, including another website trying to read it. Opening it from an AI, or on a Mac or Windows, is not tried by hand yet |
 | Sending a real application | Not yet |
 | Installing on Windows, and filling the practice form there | Yes, by automatic tests. Nobody has used it on their own Windows computer yet |

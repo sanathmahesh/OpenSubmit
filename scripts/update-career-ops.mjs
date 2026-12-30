@@ -29,7 +29,7 @@ for (const ats of fs.readdirSync(path.join(from, 'employers/boards')).sort()) {
 }
 
 fs.rmSync(to, { recursive: true, force: true });
-const seen = new Set(); const todo = [...systems, ...FEEDS].map((n) => `providers/${n}.mjs`).concat('lib/linkedin-import.mjs');
+const seen = new Set(); const todo = [...systems, ...FEEDS].map((n) => `providers/${n}.mjs`).concat('lib/linkedin-import.mjs', 'web/src/lib/cli-launch.mjs');
 while (todo.length) {
   const f = path.normalize(todo.pop());
   if (seen.has(f)) continue;
@@ -75,6 +75,6 @@ Copied from https://github.com/career-ops-hq/career-ops at commit \`${commit}\` 
 - The code is under the MIT license in \`LICENSE\`.
 - \`boards.tsv.gz\` is the Employer registry by the career-ops contributors, CC BY 4.0, https://github.com/career-ops-hq/career-ops. See \`BOARDS-LICENSE\` and \`BOARDS-THIRD-PARTY-NOTICES.md\`.
 
-Changes: only the readers and page designs OpenSubmit uses are here. The employer list keeps the job system, address and name of each board, without retired boards or boards on ${[...SKIP].join(', ')}. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The application statuses in \`templates/states.json\` are \`templates/states.yml\`, kept as JSON. The hosted career-ops job map is not used.
+Changes: only the readers and page designs OpenSubmit uses are here, and cli-launch.mjs, which starts an AI program safely on Windows. The employer list keeps the job system, address and name of each board, without retired boards or boards on ${[...SKIP].join(', ')}. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The application statuses in \`templates/states.json\` are \`templates/states.yml\`, kept as JSON. The hosted career-ops job map is not used.
 `);
 console.log(`${rows.length} boards on ${systems.size} job systems, ${FEEDS.length} feeds, ${seen.size} files, ${Math.round(fs.statSync(path.join(to, 'boards.tsv.gz')).size / 1024)} KB of boards`);
