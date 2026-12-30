@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
+import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, locationOf, datePart } from './sites/index.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { home, loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
 
@@ -57,6 +58,7 @@ export class Harness {
   async close() { await this.ctx?.close(); this.ctx = this.page = null; }
 
   async scan(arg = {}) {
+    await this.page.evaluate(adaptPage);
     if (arg.mark !== undefined || arg.markButton) this.token = (this.token || 0) + 1;
     const s = await this.page.evaluate(scanPage, { ...arg, token: this.token });
     if (s) for (const f of s.fields) { f.step = s.step; if (f.value && isPersonal(f)) f.value.split('; ').forEach((v) => { if (v.length > 3) this.secret.add(v); }); }
@@ -87,6 +89,8 @@ export class Harness {
     this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.log = null;
     await this.page.goto(url, { waitUntil: 'domcontentloaded' });
     let s = await this.settle();
+    const inner = await this.page.evaluate(embeddedForm);
+    if (inner && s.kind !== 'closed') { await this.page.goto(inner, { waitUntil: 'load' }); s = await this.settle(); }
     this.job = s.heading || s.title;
     s = await this.reach(s);
     if (!['closed', 'already_applied'].includes(s.kind)) this.log = new AppLog(url, this.job);
@@ -145,6 +149,8 @@ export class Harness {
     await this.closeLists();
     if ((await this.scan({ mark: f.id })) === null) return { ok: false, why: 'question not on this page' };
 
+    if (f.type === 'list') return fillList(this, f, value, pick);
+    if (f.yesno) return fillYesNo(this, f, value);
     let picked;
     if (f.type === 'text' || f.type === 'long_text') { await at('field').fill(String(value)); await at('field').blur(); }
     else if (f.type === 'select') {
@@ -154,9 +160,11 @@ export class Harness {
       picked = o;
     } else if (f.type === 'file') {
       if (!fs.existsSync(value)) return { ok: false, why: `file not found: ${value}` };
+      if (f.value) return { ok: false, why: `there is already a file here: ${f.value}` };
       await at('field').setInputFiles(value);
       // Wait for the upload, or a slow one looks like a failure and the resume goes up twice.
       for (let i = 0; i < 60; i++) { await this.page.waitForTimeout(300); if ((await this.read(f.id))?.value.includes(path.basename(value))) break; }
+      await waitForUpload(this);
     } else if (f.type === 'date') {
       const parts = String(value).split(/[/-]/); const want = f.format.split('/');
       if (parts.length !== want.length || parts.some((p, i) => !/^\d+$/.test(p) || p.length > want[i].length)) return { ok: false, why: `write the date as ${f.format}` };
@@ -297,9 +305,9 @@ export class Harness {
     const a = {};
     const set = (f, v) => { if (v && !f.value) a[f.id] = v; };
     const contact = [
-      [/^(legal )?first name|^given name/i, p.first_name], [/^(legal )?last name|^family name|^surname/i, p.last_name], [/^(full )?name$/i, `${p.first_name} ${p.last_name}`.trim()],
+      [/^(legal )?first name|^given name/i, p.first_name], [/^(legal )?last name|^family name|^surname/i, p.last_name], [/^(full |legal |full legal )?name$/i, `${p.first_name} ${p.last_name}`.trim()],
       [/^e-?mail/i, p.email], [/^(mobile |cell )?phone( number)?$/i, p.phone], [/^(street )?address( line 1)?$/i, p.address], [/^city/i, p.city],
-      [/^(state|province)\b/i, p.state], [/^country( ?\/ ?(region|territory))?$/i, p.country], [/^(zip|postal)/i, p.zip], [/linkedin/i, p.linkedin], [/github/i, p.github], [/^(website|portfolio|personal site)/i, p.website],
+      [/^(state|province)\b/i, p.state], [/^country( code| ?\/ ?(region|territory))?$/i, p.country], [/^(zip|postal)/i, p.zip], [/linkedin/i, p.linkedin], [/github/i, p.github], [/^(website|portfolio|personal site)/i, p.website],
     ];
     const jobMap = [[/title/i, 'title'], [/^(company|employer)/i, 'company'], [/^location/i, 'location'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to'], [/description/i, 'description']];
     const eduMap = [[/school|university|institution/i, 'school'], [/^degree/i, 'degree'], [/field of study|major|discipline/i, 'field'], [/gpa|overall result/i, 'gpa'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to']];
@@ -313,11 +321,13 @@ export class Harness {
       const row = wi >= 0 ? [work[wi], jobMap] : ei >= 0 ? [edu[ei], eduMap] : null;
       if (row) {
         const [data, map] = row; if (!data || taken.has(f.section)) continue;
-        if (/currently work/i.test(f.label)) { if (data.current) set(f, 'yes'); continue; }
+        if (/currently work|^current role/i.test(f.label)) { if (data.current) set(f, 'yes'); continue; }
         const m = map.find(([re]) => re.test(f.label)); if (!m || (m[1] === 'to' && data.current)) continue;
         let v = data[m[1]]; if (f.type === 'date' && f.format === 'YYYY' && v) v = String(v).slice(-4);
+        v = datePart(f.label, v);
         if (!/YYYY/.test(v || '')) set(f, v);
-      } else if (f.type === 'file' && /resume|cv|upload/i.test(f.label)) set(f, p.resume);
+      } else if (f.type === 'file' && /resume|\bcv\b|^upload$/i.test(f.label)) set(f, p.resume);
+      else if (isLocation(f.label)) set(f, locationOf(p));
       else if (!/referenc|emergency|manager|supervisor|relative|spouse|dependent/i.test(f.section)) { const m = contact.find(([re]) => re.test(f.label)); if (m) set(f, m[1]); }
     }
     return this.fill(a, { by: 'your profile' });
