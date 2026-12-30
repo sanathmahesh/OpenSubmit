@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your applications</title>
+<link rel="stylesheet" href="/page.css">
+<script type="module" src="/page.js"></script>
+</head>
+<body>
+<header>
+  <h1>Your applications</h1>
+  <button type="button" id="add-open">Add one you sent yourself</button>
+</header>
+<p id="notice" role="status" hidden></p>
+<main id="main" hidden>
+  <form id="add" hidden>
+    <label>Job title <input name="title" required maxlength="200"></label>
+    <label>Company <input name="company" maxlength="100"></label>
+    <label>Link to the job <input name="url" type="url" required placeholder="https://"></label>
+    <label>Date sent <input name="on" type="date"></label>
+    <div class="row"><button class="main">Add</button><button type="button" id="add-close">Cancel</button></div>
+  </form>
+  <section id="run" hidden></section>
+  <section id="waiting" hidden><h2>Waiting for you</h2><ul></ul></section>
+  <section>
+    <div class="row tools"><div id="filters" class="row" role="group" aria-label="Show"></div><input id="find" type="search" placeholder="Find a job or company" aria-label="Find a job or company"></div>
+    <ul id="list"></ul>
+    <p id="empty" hidden></p>
+  </section>
+</main>
+<footer>Only this computer can open this page. Nothing here is sent anywhere.</footer>
+</body>
+</html>

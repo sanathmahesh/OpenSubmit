@@ -14,6 +14,7 @@ import { finishJob } from './jobs/batch.js';
 import { read } from './jobs/files.js';
 import { addTailorTools } from './tailor/tools.js';
 import { settings } from './tailor/documents.js';
+import { addTrackerTools, applicationsForAi } from './tracker/tools.js';
 
 const RULES = `You help the user apply to jobs. You write the answers; these tools do the clicking.
 How: open_job, then on every page: autofill, then answer what is left with ONE fill_answers call, then next_page. Repeat until the last page.
@@ -108,7 +109,7 @@ export function buildServer(h = new Harness(), { jobId } = {}) {
   tool('get_profile', 'The saved profile. To make or update it from a resume, pass the full path to the file (PDF, .docx, .txt).', { resume: z.string().optional() }, (a) => getProfile(alone ? {} : a));
   tool('save_profile', 'Check the profile, then save it once the user has seen it. The first call saves nothing: it returns what to show the user. Values you leave out keep what was saved before.',
     { profile: z.record(z.string(), z.any()).optional(), user_checked: z.boolean().optional().describe('true only after the user has seen show_user and said it is right') }, save);
-  tool('get_log', 'Past applications, and anything in them worth a second look.', {}, () => ({ applications: listApplications().map((r) => ({ job: r.job, url: r.url, status: r.status, started: r.started })), check: checkLog() }));
+  tool('get_log', 'Every application, its status, what is waiting for the user, and anything worth a second look.', {}, () => ({ applications: applicationsForAi(), check: checkLog() }));
   addJobTools(tool, h);
   // With nobody there to see a reworded resume, the person's own file is used, unless they switched that review off.
   if (!alone || !settings().review) addTailorTools(tool, h);
@@ -119,6 +120,7 @@ export function buildServer(h = new Harness(), { jobId } = {}) {
       const ready = h.log?.rec.status === 'ready' && h.log.rec.key === key;
       return finishJob({ id: jobId, result: result === 'done' ? (ready ? 'ready' : 'needs_user') : result, note });
     });
+  addTrackerTools(tool);
   return server;
 }
 export const serve = (o) => buildServer(undefined, o).connect(new StdioServerTransport());

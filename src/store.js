@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { SECRET } from './signin.js';
 import { isPersonal, needsPerson, norm } from './rules.js';
 import { isJobSite } from './safety.js';
+import { everyApplication } from './tracker/data.js';
 
 export const home = () => process.env.OPENSUBMIT_HOME || path.join(os.homedir(), '.opensubmit');
 const file = (n) => path.join(home(), n);
@@ -104,8 +105,9 @@ export const listApplications = () => {
 };
 const sameJob = (r, url) => r.key === jobKey(url) || (r.also || []).includes(jobKey(url));
 // Submit was pressed but no confirmation was seen. Never press it again without the person looking.
-export const maybeSubmitted = (url) => listApplications().find((r) => sameJob(r, url) && r.status === 'unclear');
-export const alreadySubmitted = (url) => listApplications().find((r) => sameJob(r, url) && r.status === 'submitted');
+export const maybeSubmitted = (url) => everyApplication().find((r) => sameJob(r, url) && r.status === 'unclear');
+// Counts the ones the person says they sent themselves.
+export const alreadySubmitted = (url) => everyApplication().find((r) => sameJob(r, url) && r.status === 'submitted');
 
 // Looks for things worth a second look across every application.
 export const checkLog = () => {
