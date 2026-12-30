@@ -378,7 +378,10 @@ export function scanPage(arg = {}) {
       if (el.matches(REAL)) return !/^(hidden|password)$/.test(el.type) && !twin(el);
       if (el.matches('label, html, body') || el.closest(REAL)?.contains(el) || (el.closest('label') && ![...el.closest('label').querySelectorAll('input, textarea')].some(typeable))) return false;
       // Sites also make plain boxes clickable. The hand shaped mouse pointer gives them away.
-      return getComputedStyle(el).cursor === 'pointer' && (!el.parentElement || getComputedStyle(el.parentElement).cursor !== 'pointer') && !el.querySelector(REAL);
+      const hand = (x) => Boolean(x) && getComputedStyle(x).cursor === 'pointer';
+      // Some lists of suggestions are clickable as a whole. Then each row counts, not the list.
+      const rows = (x) => hand(x) && /result|option|suggest|menu|list|dropdown/i.test(`${x.className} ${x.id}`) && x.children.length > 0 && [...x.children].every((k) => k.tagName === x.children[0].tagName && k.innerText?.trim()) && ![...x.childNodes].some((k) => k.nodeType === 3 && k.nodeValue.trim());
+      return hand(el) && !rows(el) && (!hand(el.parentElement) || rows(el.parentElement)) && !el.querySelector(REAL);
     });
     const nameOf = (el) => {
       if (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(submit|button|image)$/.test(el.type)) return clean(tickLabel(el), 200);

@@ -101,6 +101,17 @@ Tell your AI: "Find jobs for me and apply to the best ones." It asks what you wa
 
 The job readers and the employer list come from [career-ops](https://github.com/career-ops-hq/career-ops) (MIT and CC BY 4.0). Details are in `src/vendor/career-ops/README.md`.
 
+## A resume for each job
+
+Before your resume goes into a form, your AI can fit it to that job: the lines that matter most move up, and some get clearer words. You see every change and the finished PDF first, and nothing is used until you say yes. If the form takes a cover letter, it can write one the same way.
+
+- **It can't add things.** Your titles, employers, dates and schools are copied from your profile. Every reworded line is checked by code against the same line in your resume, so a new skill, a different number, or "led" where you wrote "helped" is refused. Code can't judge meaning perfectly, so still read it.
+- **You choose how much it changes.** `tailoring full` rewords lines, `tailoring light` only moves them or leaves them out, and `tailoring off` sends your own file.
+- **It uses its own simple layout**, not the design of your original. To send your own file for one job, just say so.
+- What was sent, and every change, is kept in that application's folder.
+
+The page designs come from career-ops too.
+
 ## What it won't do
 
 - **Press Submit**, unless you switch that on. Setup asks you once, and you can change it later with `~/.opensubmit/opensubmit auto-submit on` or `off`. Only you can switch it on, by typing `yes` in a terminal. Even then it stops if anything is blank, wrong or needs you.

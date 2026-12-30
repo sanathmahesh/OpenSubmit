@@ -5,6 +5,7 @@ import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
 import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, locationOf, datePart } from './sites/index.js';
 import { standingAnswer, standingConsent } from './standing.js';
+import { documentFor, keepPosting, readPosting, wrongDocument } from './tailor/documents.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { checkLink, isJobSite, neverOpen, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
 import { findSignIn } from './signin.js';
@@ -230,10 +231,11 @@ export class Harness {
     const inner = await this.page.evaluate(embeddedForm);
     if (inner && checkLink(inner).url && s.kind !== 'closed') { await this.page.goto(inner, { waitUntil: 'load' }); s = await this.settle(); }
     this.job = s.heading || s.title;
+    const posting = await readPosting(this.page);
     s = await this.reach(s);
     const bad = await this.wrongPlace();
     if (bad) return bad;
-    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); if (this.landedOn) this.log.alsoAt(this.landedOn); }
+    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); keepPosting(this.log, posting); if (this.landedOn) this.log.alsoAt(this.landedOn); }
     return this.view(s);
   }
   // From the job page to the form. Also used after the person signs in, because some sites send them back to the start.
@@ -367,7 +369,8 @@ export class Harness {
       picked = o;
     } else if (f.type === 'file') {
       // A web page could talk an AI into uploading something private, so any file but the resume needs the person's word.
-      if (!said && path.resolve(String(value)) !== path.resolve(String(loadProfile()?.resume || ''))) return { ok: false, why: 'only the resume in the profile can be uploaded without asking. For another file, ask the user, then send it with its id in user_said' };
+      // The resume and letter OpenSubmit made for this job count too.
+      if (!said && value !== documentFor(this, f)?.value && path.resolve(String(value)) !== path.resolve(String(loadProfile()?.resume || ''))) return { ok: false, why: 'only the resume in the profile can be uploaded without asking. For another file, ask the user, then send it with its id in user_said' };
       if (!fs.existsSync(value)) return { ok: false, why: `file not found: ${value}` };
       if (sameFile(f.value, value)) return { ok: true };
       if (f.value) return { ok: false, why: `there is already a file here: ${f.value}` };
@@ -496,6 +499,8 @@ export class Harness {
         const saved = standing.includes(id); // the person answered this one once, during setup
         const said = saved || confirmed.includes(id) || (retry && this.confirmed.has(id));
         if (needsPerson(f) && !said) { out.ask_user.push(id); continue; }
+        const wrong = wrongDocument(this, f, value, said);
+        if (wrong) { out.problems.push({ id, why: wrong }); continue; }
         let r;
         try { r = await this.fillOne(id, value, said, saved); } catch (e) { r = { ok: false, why: e.message.split('\n')[0] }; }
         if (r.ask) { delete this.wanted[id]; out.ask_user.push(id); continue; }
@@ -545,7 +550,7 @@ export class Harness {
     const ws = await rows(/^(work )?experience|employment/i, work.length);
     const es = await rows(/^education/i, edu.length);
 
-    const a = {};
+    const a = {}; const docs = {};
     const set = (f, v) => { if (v && !f.value) a[f.id] = v; };
     const contact = [
       [/^(legal )?first name|^given name/i, p.first_name], [/^(legal )?last name|^family name|^surname/i, p.last_name], [/^(full |legal |full legal )?name$/i, `${p.first_name} ${p.last_name}`.trim()],
@@ -560,6 +565,8 @@ export class Harness {
       return f.value && ((wi >= 0 && /^(company|employer)/i.test(f.label) && !same(f.value, work[wi]?.company)) || (ei >= 0 && /school|university|institution/i.test(f.label) && !same(f.value, edu[ei]?.school)));
     }).map((f) => f.section));
     for (const f of s.fields) {
+      const d = documentFor(this, f); // the resume or cover letter made for this job
+      if (d) { if (!f.value) { docs[f.id] = d; set(f, d.value); } continue; }
       const wi = ws.indexOf(f.section); const ei = es.indexOf(f.section);
       const row = wi >= 0 ? [work[wi], jobMap] : ei >= 0 ? [edu[ei], eduMap] : null;
       if (row) {
@@ -580,6 +587,9 @@ export class Harness {
       if (v !== undefined) { a[f.id] = v; standing.push(f.id); }
     }
     const out = await this.fill(a, { by: 'your profile', standing });
+    for (const [id, d] of Object.entries(docs)) {
+      if (d.value) { if (out.filled.includes(id)) this.who[id] = d.by; } else { out.problems.push({ id, why: d.why, ...(d.optional ? { optional: 'or answer it with "" to leave it blank' } : {}) }); this.trouble[id] = d.why; }
+    }
     // The person gave one OK for ordinary terms, so the log keeps the exact words that were agreed to.
     for (const f of s.fields) if (a[f.id] === 'yes' && f.type === 'checkbox' && standing.includes(f.id) && out.filled.includes(f.id)) this.log?.event('agreed to', [f.label, f.about].filter(Boolean).join('\n'));
     return out;
