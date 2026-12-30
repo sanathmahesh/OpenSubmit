@@ -141,7 +141,7 @@ export function scanPage(arg = {}) {
         if (doneGroups.has(key)) continue;
         doneGroups.add(key);
         const opts = peers.map((p) => clean(labelOf(p)));
-        const outer = g ? groupLabel(g) || (formField(g) && groupLabel(formField(g))) : '';
+        const outer = g ? groupLabel(g) || (g.parentElement && formField(g.parentElement) && groupLabel(formField(g.parentElement))) : '';
         add(peers[0], type === 'radio' ? 'choice' : 'choices', outer || opts.join(' / '), { options: opts, peers });
         const f = fields.at(-1);
         if (f) f.value = peers.filter((p) => p.checked).map((p) => clean(labelOf(p))).join('; ');
