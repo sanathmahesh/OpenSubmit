@@ -39,9 +39,11 @@ export const saveConfig = (c) => writeJson(file('config.json'), { ...loadConfig(
 
 // Remembers answers to ordinary questions so nobody is asked twice.
 // Sensitive questions are never remembered.
-export const savedAnswer = (f) => (needsPerson(f) ? undefined : readJson('answers.json', {})[norm(f.label)]);
+// Nor are answers that are only true for one company, such as "Have you worked here before?".
+const ONE_JOB = /\b(here|us|our|this (job|role|position|company|team|opening|opportunity))\b|\b(worked|employed|interviewed|applied)\b.*\b(at|by|for|with|before|previously)\b|\bwhy\b.*\b(want|interested|join|work|apply)|cover letter/i;
+export const savedAnswer = (f) => (needsPerson(f) || ONE_JOB.test(f.label) ? undefined : readJson('answers.json', {})[norm(f.label)]);
 export const rememberAnswer = (f, value) => {
-  if (needsPerson(f) || isSecret(f) || value === '' || value == null) return;
+  if (needsPerson(f) || isSecret(f) || ONE_JOB.test(f.label) || value === '' || value == null) return;
   const a = readJson('answers.json', {});
   a[norm(f.label)] = value;
   writeJson(file('answers.json'), a);
