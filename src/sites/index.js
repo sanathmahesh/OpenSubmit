@@ -45,9 +45,10 @@ export function embeddedForm() {
 
 // Every choice showing in an open list, each tagged so it can be clicked.
 export function listChoices() {
+  const deep = (sel, root = document) => [...(root.shadowRoot ? deep(sel, root.shadowRoot) : []), ...[...root.querySelectorAll('*')].flatMap((e) => [...(e.matches(sel) ? [e] : []), ...(e.shadowRoot ? deep(sel, e.shadowRoot) : [])])];
   const out = [];
-  document.querySelectorAll('[data-os-choice]').forEach((o) => o.removeAttribute('data-os-choice'));
-  document.querySelectorAll('.select__option, [role="listbox"] [role="option"], .dropdown-results > div').forEach((o) => {
+  deep('[data-os-choice]').forEach((o) => o.removeAttribute('data-os-choice'));
+  deep('.select__option, [role="listbox"] [role="option"], .dropdown-results > div').forEach((o) => {
     const r = o.getBoundingClientRect(); const t = o.innerText.replace(/\s+/g, ' ').trim();
     if (!t || r.height < 5 || o.closest('[aria-label="items selected"]') || /^(loading|searching)\b/i.test(t)) return;
     o.setAttribute('data-os-choice', String(out.length)); out.push(t);

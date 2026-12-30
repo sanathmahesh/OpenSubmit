@@ -2,6 +2,10 @@
 // Must stay self-contained: Playwright serialises this function and sends it to the page.
 // arg.mark = id of a field (or button) to tag with data-opensubmit so the filler can grab it.
 export function scanPage(arg = {}) {
+  // Some sites build every box as a web component. deep() also finds what is inside those, and near() climbs back out of them.
+  const deep = (sel, root = document) => [...(root.shadowRoot ? deep(sel, root.shadowRoot) : []), ...[...root.querySelectorAll('*')].flatMap((e) => [...(e.matches(sel) ? [e] : []), ...(e.shadowRoot ? deep(sel, e.shadowRoot) : [])])];
+  const up = (el) => el.assignedSlot || el.parentElement || el.getRootNode().host || null;
+  const near = (el, sel) => { let p = el; while (p && !p.matches(sel)) p = up(p); return p; };
   const clean = (s) => (s || '').replace(/\s+/g, ' ').replace(/\s*[*✱]\s*$/, '').trim();
   const box = (el) => el.getBoundingClientRect();
   const shown = (el) => {
@@ -14,10 +18,10 @@ export function scanPage(arg = {}) {
   // Boxes a person cannot see are bait for robots: see-through, off the page, or hidden from screen readers.
   const trap = (el) => {
     const r = box(el);
-    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || el.closest('[aria-hidden="true"]')) return true;
+    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || near(el, '[aria-hidden="true"]')) return true;
     if (el.getAttribute('role') === 'combobox') return false; // some list boxes fade their typing area out once something is chosen
     let o = 1;
-    for (let p = el; p; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
+    for (let p = el; p; p = up(p)) o *= Number(getComputedStyle(p).opacity);
     return o < 0.1;
   };
   const byIds = (ids) => clean((ids || '').split(/\s+/).map((i) => document.getElementById(i)?.innerText || '').join(' '));
@@ -53,7 +57,7 @@ export function scanPage(arg = {}) {
     return '';
   };
   const isRequired = (el, raw) =>
-    el.required || Boolean(el.dataset.osRequired) || Boolean(el.closest('[data-os-group]')?.dataset.osRequired) || el.getAttribute('aria-required') === 'true' || /[*✱]\s*$/.test((raw || '').trim()) ||
+    el.required || Boolean(el.dataset.osRequired) || Boolean(near(el, '[data-os-group]')?.dataset.osRequired) || el.getAttribute('aria-required') === 'true' || /[*✱]\s*$/.test((raw || '').trim()) ||
     /\brequired\b/i.test(el.getAttribute('aria-label') || '');
 
   const fields = [];
@@ -86,7 +90,7 @@ export function scanPage(arg = {}) {
       .map((o) => clean(o.innerText)).filter((v, i, a) => v && a.indexOf(v) === i);
 
   const doneGroups = new Set();
-  const all = [...document.querySelectorAll('input, textarea, select, button[aria-haspopup="listbox"], [data-os-kind]')];
+  const all = deep('input, textarea, select, button[aria-haspopup="listbox"], [data-os-kind]');
   for (const el of all) {
     const type = (el.type || '').toLowerCase();
     if (el.disabled || type === 'hidden' || type === 'submit' || type === 'button' && el.tagName === 'INPUT') continue;
@@ -129,10 +133,10 @@ export function scanPage(arg = {}) {
     if (type === 'radio' || type === 'checkbox') {
       const visible = shown(el) || shown(labelEl(el)) || shown(el.parentElement);
       if (!visible) continue;
-      const g = el.closest('[data-os-group], fieldset, [role="radiogroup"], [data-automation-id$="CheckboxGroup"]') || (type === 'radio' ? formField(el) : null);
+      const g = near(el, '[data-os-group], fieldset, [role="radiogroup"], [data-automation-id$="CheckboxGroup"]') || (type === 'radio' ? formField(el) : null);
       const peers = g
-        ? [...g.querySelectorAll(`input[type="${type}"]`)]
-        : type === 'radio' && el.name ? [...document.querySelectorAll('input[type="radio"]')].filter((r) => r.name === el.name) : [el];
+        ? deep(`input[type="${type}"]`, g)
+        : type === 'radio' && el.name ? deep('input[type="radio"]').filter((r) => r.name === el.name) : [el];
       if (peers.length > 1 || type === 'radio') {
         const key = g || el.name;
         if (doneGroups.has(key)) continue;
@@ -163,7 +167,7 @@ export function scanPage(arg = {}) {
     if (el.tagName === 'BUTTON') {
       add(el, 'dropdown', labelOf(el));
       const f = fields.at(-1);
-      const t = clean(el.innerText);
+      const t = clean(el.dataset.osValue ?? el.innerText);
       if (f) { f.value = /^select one/i.test(t) ? '' : t; f.required = f.required || /\*/.test(formField(el)?.innerText.split('\n').slice(0, 2).join(' ') || ''); }
       continue;
     }
@@ -178,30 +182,30 @@ export function scanPage(arg = {}) {
     if (f) f.value = el.value;
   }
 
-  const buttons = [...document.querySelectorAll('button, a[role="button"], input[type="submit"], a')].filter(shown)
-    .map((el) => ({ el, text: clean(el.innerText || el.value), section: sectionOf(el) })).filter((b) => b.text && b.text.length < 60);
+  const buttons = deep('button, a[role="button"], input[type="submit"], a').filter(shown)
+    .map((el) => ({ el, text: clean(el.dataset.osLabel || el.innerText || el.value), section: sectionOf(el) })).filter((b) => b.text && b.text.length < 60);
   const has = (re) => buttons.some((b) => re.test(b.text));
 
-  const body = document.body.innerText;
-  const step = clean((document.querySelector('[data-automation-id="progressBarActiveStep"]') || document.querySelector('[aria-current="step"]'))?.innerText).replace(/^current step \d+ of \d+ ?/i, '');
-  const captcha = [...document.querySelectorAll('iframe')].some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && !/size=invisible/i.test(f.src) && !f.closest('.grecaptcha-badge') && getComputedStyle(f).visibility !== 'hidden' && box(f).height > 40 && box(f).width > 40);
+  const body = [document.body, ...deep('*').filter((e) => e.shadowRoot).flatMap((e) => [...e.shadowRoot.children]).filter(shown)].map((e) => e.innerText).join('\n');
+  const step = clean((document.querySelector('[data-automation-id="progressBarActiveStep"]') || deep('[aria-current="step"]')[0])?.innerText).replace(/^current step \d+ of \d+ ?/i, '');
+  const captcha = deep('iframe').some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && !/size=invisible/i.test(f.src) && !f.closest('.grecaptcha-badge') && getComputedStyle(f).visibility !== 'hidden' && box(f).height > 40 && box(f).width > 40);
   let kind = 'unknown';
   if (document.documentElement.dataset.osClosed) kind = 'closed';
   else if (/page you are looking for doesn.t exist|no longer accepting|job is no longer|position has been filled/i.test(body)) kind = 'closed';
   else if (/you(.ve| have)? (already|previously) applied|already (applied|submitted an application) (to|for) this/i.test(body)) kind = 'already_applied';
   else if (/application (was |has been )?(submitted|received)|thank(s| you) for (applying|your application)/i.test(body) && !fields.length) kind = 'submitted';
   else if (captcha) kind = 'captcha';
-  else if ([...document.querySelectorAll('input[type="password"]')].some(shown) || code) kind = 'login';
+  else if (deep('input[type="password"]').some(shown) || code) kind = 'login';
   else if (!fields.length && has(/^(sign in|log in|continue|sign up) with (email|google|apple|linkedin)/i) || /verify your (account|email)|verification email/i.test(body) && !fields.length) kind = 'login';
   else if (/^review$/i.test(step)) kind = 'review';
   else if (has(/^apply manually$/i)) kind = 'apply_choice';
   else if (fields.some((f) => f.type !== 'search' || f.required)) kind = 'form';
   else if (has(/^(apply|apply now|apply for this job)$/i)) kind = 'job';
 
-  const errors = [...document.querySelectorAll('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error')]
+  const errors = deep('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error')
     .filter(shown).map((e) => clean(e.innerText)).filter((t) => t && /error|required|invalid|must|enter|select/i.test(t) && !/page is loaded/i.test(t));
 
-  document.querySelectorAll('[data-opensubmit]').forEach((e) => e.removeAttribute('data-opensubmit'));
+  deep('[data-opensubmit]').forEach((e) => e.removeAttribute('data-opensubmit'));
   const tag = (el, name) => el.setAttribute('data-opensubmit', `${arg.token || 0}-${name}`); // new token each time, so a copied box is never mistaken for the real one
   if (arg.mark !== undefined) {
     const f = fields.find((x) => x.id === arg.mark);
@@ -222,7 +226,7 @@ export function scanPage(arg = {}) {
   }
   return {
     url: location.href, title: clean(document.title), step, kind,
-    heading: clean(document.querySelector('[data-automation-id="jobTitleHeading"], [data-automation-id="jobPostingHeader"], h1, h2')?.innerText),
+    heading: clean(deep('[data-automation-id="jobTitleHeading"], [data-automation-id="jobPostingHeader"], h1, h2')[0]?.innerText),
     fields: fields.map(({ el, peers, ...f }) => f),
     buttons: buttons.map(({ text, section }) => ({ text, section })),
     errors: [...new Set(errors)].slice(0, 10),
@@ -231,16 +235,18 @@ export function scanPage(arg = {}) {
 
 // Any open dropdown list on the page (the "items selected" chips are not a dropdown).
 export function openLists() {
-  return [...document.querySelectorAll('[role="listbox"]')]
+  const deep = (sel, root = document) => [...(root.shadowRoot ? deep(sel, root.shadowRoot) : []), ...[...root.querySelectorAll('*')].flatMap((e) => [...(e.matches(sel) ? [e] : []), ...(e.shadowRoot ? deep(sel, e.shadowRoot) : [])])];
+  return deep('[role="listbox"]')
     .filter((l) => l.getAttribute('aria-label') !== 'items selected' && l.getBoundingClientRect().height > 20 && getComputedStyle(l).visibility !== 'hidden').length;
 }
 
 // Text of every option in the open list.
 export function openOptions() {
+  const deep = (sel, root = document) => [...(root.shadowRoot ? deep(sel, root.shadowRoot) : []), ...[...root.querySelectorAll('*')].flatMap((e) => [...(e.matches(sel) ? [e] : []), ...(e.shadowRoot ? deep(sel, e.shadowRoot) : [])])];
   const out = [];
-  for (const l of document.querySelectorAll('[role="listbox"]')) {
+  for (const l of deep('[role="listbox"]')) {
     if (l.getAttribute('aria-label') === 'items selected' || l.getBoundingClientRect().height <= 20) continue;
-    l.querySelectorAll('[role="option"]').forEach((o) => {
+    deep('[role="option"]', l).forEach((o) => {
       const t = o.innerText.replace(/\s+/g, ' ').trim();
       o.setAttribute('data-opensubmit-option', String(out.length));
       out.push(t);
@@ -253,7 +259,8 @@ export function openOptions() {
 export function emptySpot() {
   for (let y = 20; y < innerHeight - 90; y += 14) {
     for (let x = innerWidth - 30; x > 30; x -= 40) {
-      const el = document.elementFromPoint(x, y);
+      let el = document.elementFromPoint(x, y);
+      while (el?.shadowRoot?.elementFromPoint(x, y) && el.shadowRoot.elementFromPoint(x, y) !== el) el = el.shadowRoot.elementFromPoint(x, y);
       if (el && !el.closest('a, button, input, textarea, select, label, [role="listbox"], [role="option"], iframe')) return { x, y };
     }
   }
@@ -263,6 +270,8 @@ export function emptySpot() {
 // Finds everything on the page that shows an answer about gender, race, disability and so on,
 // and tags it so the picture is taken with those parts blacked out. When unsure it covers more, not less.
 export function tagPersonal({ source, values }) {
+  const deep = (sel, root = document) => [...(root.shadowRoot ? deep(sel, root.shadowRoot) : []), ...[...root.querySelectorAll('*')].flatMap((e) => [...(e.matches(sel) ? [e] : []), ...(e.shadowRoot ? deep(sel, e.shadowRoot) : [])])];
+  const up = (el) => el.assignedSlot || el.parentElement || el.getRootNode().host || null;
   const re = new RegExp(source, 'i');
   const known = new Set(values);
   const flat = (s) => (s || '').replace(/\s+/g, ' ').trim();
@@ -270,9 +279,8 @@ export function tagPersonal({ source, values }) {
     while (el.parentElement && el.parentElement !== document.body && el.getBoundingClientRect().height < 1) el = el.parentElement;
     el.setAttribute('data-opensubmit-private', '1');
   };
-  document.querySelectorAll('[data-opensubmit-private]').forEach((e) => e.removeAttribute('data-opensubmit-private'));
-  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (walk.nextNode()) {
+  deep('[data-opensubmit-private]').forEach((e) => e.removeAttribute('data-opensubmit-private'));
+  for (const root of [document.body, ...deep('*').map((e) => e.shadowRoot).filter(Boolean)]) for (const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); walk.nextNode();) {
     const text = flat(walk.currentNode.nodeValue);
     const el = walk.currentNode.parentElement;
     if (!text || !el || el.closest('script, style, noscript, template')) continue;
@@ -282,6 +290,11 @@ export function tagPersonal({ source, values }) {
     if (field) { cover(field); continue; }
     if (text.length > 300) continue; // a long legal paragraph is not an answer
     let p = el;
+    for (let q = el; q; q = up(q)) if (q.shadowRoot) { // in a web component the question and the answer are apart, so cover the smallest part that holds a box
+      while (up(p) && !p.matches('input, select, textarea, button') && !deep('input, select, textarea, button', p).length) p = up(p);
+      break;
+    }
+    if (p !== el) { cover(p); continue; }
     const only = flat(el.innerText).replace(/\s*\*$/, '');
     while (p.parentElement && p !== document.body && flat(p.innerText).replace(/\s*\*$/, '') === only && !p.querySelector('input, select, textarea, button')) p = p.parentElement;
     cover(p);
