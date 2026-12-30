@@ -63,6 +63,9 @@ Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cp
 
 It makes your profile from your resume the first time. You see the model's answers before they go into the form, and questions about visas, salary or personal details never go to the model. If you have several models, choose one with `--model name`. Bigger models make fewer mistakes.
 
+- **If each answer takes minutes,** your model probably writes out its thinking first. Pick one that doesn't. The one we tested, `ai/qwen3:4B-UD-Q4_K_XL` from Docker Hub, took about 7 seconds an answer without a graphics card.
+- **For small models, use `apply`, not Codex.** Codex can run on a local model, but it sends the model a lot of text before the first step, which took over 5 minutes on that same computer.
+
 ### With another AI app
 
 Any app that supports MCP can use it. Setup prints the lines to add to the app's settings.
@@ -138,7 +141,10 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | Greenhouse, Lever and Ashby forms | Yes, two real jobs on each, filled with made-up details up to Submit. Never sent, and their CAPTCHAs are untested |
 | Reading PDF and Word resumes | Yes, on a made-up resume |
 | Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made a few mistakes, and the checks caught some of them, so read it before you save |
-| A whole application through Claude Code, Codex or a local model | Not yet |
+| A whole practice form with a small local model (Qwen3 4B in Ollama, using `apply`) | Yes, in about 50 seconds without a graphics card |
+| LM Studio and llama.cpp | Not yet |
+| Codex using OpenSubmit's tools | Yes, with a local model |
+| Claude Code or Codex doing a whole application with their usual models | Not yet |
 | Sending a real application | Not yet |
 | Installing on Windows, and filling the practice form there | Yes, by automatic tests. Nobody has used it on their own Windows computer yet |
 | Mac | Automatic tests are still waiting to run |
