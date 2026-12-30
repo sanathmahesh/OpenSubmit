@@ -337,7 +337,12 @@ export class Harness {
     const s = await this.scan();
     if (s.kind !== 'form') return this.view(s);
     this.keep(s);
-    if (!(await this.press('^(next|continue|save and continue)$'))) return { ...this.view(s), state: 'last_page', message: 'There is no Next button, so this is the last page. Ask the user to check it, and don\'t press Submit.' };
+    if (!(await this.press('^(next|continue|save and continue)$'))) {
+      // Greenhouse, Lever and Ashby are one page, so the record and the picture are made here.
+      if (!s.errors.length && !Object.keys(this.trouble).length && !s.fields.some((f) => f.required && !f.value)) this.log?.status('ready');
+      await this.shot('before-submit.png');
+      return { ...this.view(s), state: 'last_page', message: 'There is no Next button, so this is the last page. Ask the user to check it, and don\'t press Submit.' };
+    }
     this.wanted = {};
     const n = await this.settle(s);
     if (n.step === s.step && n.url === s.url && n.errors.length) return { ...this.view(n), message: 'The site did not accept this page. Fix these first.' };
