@@ -1,4 +1,5 @@
 // Where jobs come from. The readers and the employer list are from career-ops (see src/vendor/career-ops/README.md).
+import { neverOpen } from '../safety.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { canonicalJobKey } from '../vendor/career-ops/url-key.mjs';
@@ -75,7 +76,7 @@ export function jobsWithoutLinks(text) {
 }
 
 const plain = (html) => String(html || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|li|div|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
-export const neverOpen = (url) => /(^|\.)(linkedin|indeed|glassdoor|ziprecruiter)\.[a-z.]+$/i.test(new URL(url).hostname);
+export { neverOpen };
 // The job page's own description, for boards whose list leaves it out. Most job pages carry it for search engines.
 export async function readPosting(url) {
   if (neverOpen(url)) return null;
