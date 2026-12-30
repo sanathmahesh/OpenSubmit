@@ -57,3 +57,15 @@ test('a waiting job costs no slot, blocks its twin, and comes back first once an
   finishJob({ id: back.job.id, result: 'ready' });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'questions.json'))), {}); assert.equal(facts().length, 1);
 });
+
+test('an answer typed on the tracker page is kept, and lets the job go on', async () => {
+  const { startTracker } = await import('../src/tracker/server.js'); const t = await startTracker();
+  try {
+    askLater({ url: 'https://a.com/1', title: 'Nurse', questions: [RN] });
+    const call = async (p, body, key) => (await fetch(`http://${t.host}${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(key ? { 'x-opensubmit-key': key } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })).json();
+    const { key } = await call('/api/start', { link: t.link().split('#')[1] });
+    const list = await call('/api/list', null, key); assert.equal(list.can_answer, true); assert.equal(list.questions[0].question, RN);
+    assert.equal((await call('/api/answer', { id: list.questions[0].id, value: 'Yes' }, key)).saved, true);
+    assert.deepEqual((await call('/api/list', null, key)).questions, []); assert.equal(facts()[0].answer, 'Yes');
+  } finally { t.stop(); }
+});
