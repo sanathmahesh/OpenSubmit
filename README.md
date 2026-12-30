@@ -16,7 +16,7 @@ It's free, and it uses the AI you already have: Claude Code, Codex, or a model r
 
 You need two things first:
 
-- [Node.js](https://nodejs.org) 20 or newer (pick the "LTS" download)
+- [Node.js](https://nodejs.org) 20.11 or newer (pick the "LTS" download)
 - [Google Chrome](https://www.google.com/chrome)
 
 Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:
@@ -25,7 +25,7 @@ Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:
 npx https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz setup
 ```
 
-If it asks "Ok to proceed?", type `y`. Setup checks Chrome, connects OpenSubmit to Claude Code and Codex if you have them, and asks for your resume. To update later, run the same line again.
+If it asks "Ok to proceed?", type `y`. Setup checks Chrome, connects OpenSubmit to Claude Code and Codex if you have them, and asks for your resume. To update later, run `~/.opensubmit/opensubmit update`.
 
 <details>
 <summary>Or install from a copy of the code</summary>
@@ -123,7 +123,7 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | Filling a whole practice form that copies Workday's quirks | Yes, by automatic tests |
 | Stopping before Submit when something is off | Yes, on the practice form |
 | Reading PDF and Word resumes | Yes, on a made-up resume |
-| Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made mistakes, and the checks caught them |
+| Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made a few mistakes, and the checks caught some of them, so read it before you save |
 | A whole application through Claude Code, Codex or a local model | Not yet |
 | Sending a real application | Not yet |
 | Windows | Not yet |
