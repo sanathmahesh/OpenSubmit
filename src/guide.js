@@ -6,6 +6,8 @@ import { needsPerson, isPersonal, norm } from './rules.js';
 import { standingAnswer, standingConsent } from './standing.js';
 import { loadProfile } from './store.js';
 import { SECRET } from './signin.js';
+import { needsProof } from './facts.js';
+import { learnHow, learnNext, learnRoute } from './learn.js';
 
 const re = (s) => new RegExp(s, 'i');
 const flat = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -22,7 +24,7 @@ const no = (why, ask) => ({ done: false, why, ...(ask ? { ask_user: true } : {})
 
 const picks = (t) => ['tick', 'choice'].includes(t.kind) || t.popup;
 // Chips a site made by itself: several of a kind, right under a short question. A row of buttons such as "Back" and "Go" is not that.
-const chip = (t) => t.kind === 'button' && !t.opens && !t.submits && t.peers.length > 1 && t.about.length > 2 && (t.about.length < 100 || /[?:*]$/.test(t.about))
+export const isChip = (t) => t.kind === 'button' && !t.opens && !t.submits && t.peers.length > 1 && t.about.length > 2 && (t.about.length < 100 || /[?:*]$/.test(t.about))
   && !t.peers.some((p) => SENDS.test(p) || APPLIES.test(p) || re(NEXT).test(p) || /^(back|previous|cancel|save|reset|clear|go|start|close)\b/i.test(p));
 const looksFilled = (s) => s.kind === 'form' && (s.fields.length > 3 || s.fields.some((f) => /^(file|long_text)$/.test(f.type)));
 
@@ -43,7 +45,7 @@ export function mayClick(t, { started, form, final }) {
   if (SENDS.test(t.name)) return last;
   if (APPLIES.test(t.name) && (started || t.boxes || form)) return last;
   if (t.submits && t.boxes && !(t.boxes === 1 && !started && /^(search|find|go)\b/i.test(t.name))) return last;
-  if ((!started && !form) || t.opens || chip(t)) return null; // a form can hold answers from an earlier visit
+  if ((!started && !form) || t.opens || isChip(t)) return null; // a form can hold answers from an earlier visit
   if (HARMLESS.test(t.name)) return null;
   return 'it is not clear what that button does, and answers are already filled in. Ask the user to press it if it is needed';
 }
@@ -56,7 +58,7 @@ function questionOf(h, t, fields) {
   const label = flat(t.kind === 'tick' && t.peers.length < 2 ? t.name : t.kind === 'box' || t.kind === 'list' ? t.name : t.popup && h.opened ? h.opened.about || h.opened.name : t.about);
   return { id: label, label, section: from.section, about: t.about, type: t.kind === 'box' ? 'text' : t.kind === 'tick' && t.peers.length < 2 ? 'checkbox' : 'choice', ...(t.kind === 'box' ? {} : { options: t.options || t.peers }) };
 }
-const answers = (t) => picks(t) || chip(t) || t.kind === 'box' || t.kind === 'list';
+const answers = (t) => picks(t) || isChip(t) || t.kind === 'box' || t.kind === 'list';
 
 // Some companies show the form inside their page, from another address. Then go to that address.
 async function intoFrame(h) {
@@ -123,6 +125,8 @@ export async function act(h, { n, text, user_said = false }) {
   const s = await things(h, `${h.seen.token}-${n}`);
   if (!s.things || ['login', 'captcha'].includes(s.kind)) return { ...no('the page needs the user'), ...h.view(s) };
   const t = s.things.find((x) => x.was);
+  // A suggestion that showed up while typing belongs to the box that was typed in.
+  if (t && h.fresh?.names.has(t.name) && !t.submits && !t.link && !SENDS.test(t.name) && !APPLIES.test(t.name)) { t.popup = true; t.kind = old.kind; t.question = ''; h.opened = h.fresh.box; }
   h.seen = { token: h.token, list: s.things };
   if (!t || t.name !== old.name || t.about !== old.about || t.kind !== old.kind) return { ...no('the page changed, so nothing was done. Here it is now'), now: await show(h, s) };
   const at = h.page.locator(`[data-opensubmit-thing="${h.token}-${t.n}"]`).first();
@@ -160,8 +164,11 @@ export async function act(h, { n, text, user_said = false }) {
   if (typing && !user_said && by === 'your AI' && /name\b|\b(e-?mail|phone|mobile|address|city|zip|postal|employer|company|school|university)\b/i.test(t.name) && !/how did you hear|why|describe/i.test(t.name)
     && !norm(JSON.stringify(loadProfile() || {})).includes(norm(value))) return no('that is not in the saved profile, so only the user can give it. Ask them, then send it again with user_said', true);
 
+  if (q && !t.opens && !user_said && by === 'your AI' && needsProof(`${q.label} ${q.about || ''}`, value)) return no('neither the profile nor the user has mentioned this license or certificate. Ask the user, or call ask_later if they are not here', true);
+
   const spot = h.page.locator(`[data-opensubmit-thing="${h.token}-${target.n}"]`).first();
-  const url = h.page.url();
+  const url = h.page.url(); const host = new URL(url).host; const broken = q && h.trouble[t.popup ? h.opened?.id : q.id];
+  h.fresh = null;
   if (typing) {
     h.started ||= s.kind === 'form' || !/^(search|find|filter|keyword|what|where|location)\b/i.test(t.name);
     const failed = await h.safely(async () => {
@@ -176,7 +183,7 @@ export async function act(h, { n, text, user_said = false }) {
     });
     if (failed) return failed;
     await h.page.waitForTimeout(500);
-  } else if (re(NEXT).test(t.name) && !picks(t) && !chip(t)) return onwards(h, s, spot);
+  } else if (re(NEXT).test(t.name) && !picks(t) && !isChip(t)) return onwards(h, s, spot, t);
   else {
     // While answers are going in, nothing may send the form, whatever the page does with this click.
     const click = () => spot.click({ timeout: 5000 });
@@ -186,6 +193,9 @@ export async function act(h, { n, text, user_said = false }) {
   }
   h.log?.event(typing ? 'typed in' : 'clicked', q && isPersonal(q) ? `${q.label || 'a personal question'} [personal]` : flat(q && !t.opens ? `${q.label}: ${target.name}` : target.name).slice(0, 200));
 
+  // The way to the form, for next time. Typing on the way there makes it a search, which won't repeat.
+  if (!h.started && !typing && h.trail) h.trail.push({ host, kind: target.kind, name: target.name }); else if (typing && !h.started) h.trail = null;
+
   // Somewhere new: the tested way takes over again if it can, for example when a company page led to Workday.
   if (h.popup && !h.started) await h.follow();
   if (h.page.url() !== url && !h.started) {
@@ -194,15 +204,31 @@ export async function act(h, { n, text, user_said = false }) {
     bad = await h.wrongPlace(); if (bad) return bad;
     now = await h.reach(now);
     bad = await h.wrongPlace(); if (bad) return bad;
-    if (now.kind === 'form') return { done: true, ...h.view(now) };
+    if (now.kind === 'form') { learnRoute(h); return { done: true, ...h.view(now) }; }
     return { done: true, now: await look(h) };
   }
   if (t.opens) h.opened = { name: q?.label || t.name, about: s.fields.find((f) => f.id === t.question)?.label || t.about, section: t.section, id: t.question, n: t.n };
-  const after = await things(h, `${h.token}-${target.n}`);
+  let after = await things(h, `${h.token}-${target.n}`);
+  // Suggestions often take a moment to arrive.
+  const start = norm(value).split(' ')[0]; const before = new Set(s.things.map((x) => x.name));
+  const suggested = () => after.things.filter((x) => x.kind !== 'box' && !before.has(x.name) && norm(x.name).includes(start)).map((x) => x.name);
+  for (let i = 0; typing && t.kind === 'box' && i < 5 && after.things && !suggested().length; i++) {
+    const me = after.things.find((x) => x.was); if (!me) break;
+    await h.page.waitForTimeout(400); after = await things(h, `${h.token}-${me.n}`);
+  }
   if (!after.things) return h.view(after);
   const it = after.things.find((x) => x.was);
   h.seen = { token: h.token, list: after.things };
-  if (q && !t.opens) record(h, q, target, value, by, after, it, typing);
+  if (after.kind === 'form' && !q) learnRoute(h);
+  if (q && !t.opens) {
+    record(h, q, target, value, by, after, it, typing);
+    const id = t.popup ? h.opened?.id || h.opened?.about : q.id;
+    if (typing) {
+      h.fresh = { box: { name: q.label, about: q.label, section: q.section, id: t.question, typed: true, broken: Boolean(broken) }, names: new Set(suggested()) };
+    } else if (t.popup && id && (h.byHand[q.label]?.sure || ((broken || h.opened.broken) && h.opened.id && !h.trouble[h.opened.id]))) learnHow(host, id, h.opened.typed ? 'type' : 'open');
+    else if (!t.popup && isChip(t) && h.byHand[q.label]?.sure) learnHow(host, q.label, 'chips');
+    if (t.popup) h.opened = null;
+  }
   return { done: true, ...(after.kind === 'login' || after.kind === 'captcha' ? h.view(after) : { now: await show(h, after) }) };
 }
 
@@ -220,16 +246,16 @@ function record(h, q, t, value, by, after, it, typing) {
   // For a list the site drew itself, the box that opened it should now show the choice.
   const sure = typing ? flat(it?.value) === value : Boolean(it?.on) || (t.popup && after.things.some((x) => x.opens && norm(x.name).includes(norm(value)) && (x.about === h.opened?.about || !h.opened?.about)));
   h.byHand[id] = { id, label: q.label, section: q.section, type: q.type, value, by, sure };
-  if (t.popup) h.opened = null;
 }
 
 // A Next button with a name or shape that next_page doesn't know. The page is saved first, the same way.
-async function onwards(h, s, spot) {
+async function onwards(h, s, spot, t) {
   h.keep(s); h.started = true; h.wanted = {}; h.byHand = {};
   await spot.click({ timeout: 5000 });
   const n = await h.settle(s);
   h.log?.event('went to the next page');
   if (n.kind === 'review') { h.log?.status('ready'); await h.shot('before-submit.png'); }
   if (n.step === s.step && n.url === s.url && n.errors.length) return { done: true, ...h.view(n), message: 'The site did not accept this page. Fix these first.' };
+  if (t.plain && (n.step !== s.step || n.url !== s.url || JSON.stringify(n.fields.map((f) => f.id)) !== JSON.stringify(s.fields.map((f) => f.id)))) learnNext(new URL(s.url).host, t.name);
   return { done: true, ...h.view(n) };
 }

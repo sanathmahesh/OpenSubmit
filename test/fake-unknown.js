@@ -31,6 +31,15 @@ team.onclick=()=>{const l=document.createElement('div');l.setAttribute('role','l
 send.onclick=odd.onclick=()=>window.__sent++;
 next.onclick=()=>{const v=[...document.querySelectorAll('input')].map(i=>i.value);document.body.innerHTML='<h2>One more thing</h2><p>Favourite editor</p><input name=b1><button type=button onclick="window.__sent++">Send application</button>';window.__first=v};
 </script>`;
+// A second home-made form: a box that only takes a suggestion, and a list that is just a clickable box.
+const nurse = `<title>Night Nurse</title>${top}<h1>Night Nurse</h1><form id=f><div class=q><label><span>Preferred clinic</span><span><input id=w autocomplete=off><span id=sug></span></span></label></div>
+<div class=q><p>Which unit do you want?</p><div class=go aria-haspopup=menu id=unit>Choose</div><div id=menu></div></div>
+<div class=q><p>Which shift suits you?</p><div><div class=chip>Days</div><div class=chip>Nights</div></div></div>
+<div class=q><label for=rn>Do you have an active RN license?</label><input id=rn></div><div class=go id=next>Proceed</div></form><script>
+let ok='';w.oninput=()=>{ok='';setTimeout(()=>{sug.innerHTML='';['North Clinic','North Annex'].filter(x=>w.value&&x.toLowerCase().startsWith(w.value.toLowerCase())).forEach(x=>{const d=document.createElement('div');d.className='row';d.textContent=x;d.onmousedown=e=>e.preventDefault();d.onclick=()=>{ok=w.value=x;sug.innerHTML=''};sug.append(d)})},900)};w.onblur=()=>{if(!ok)w.value='';sug.innerHTML=''};
+unit.onclick=()=>{menu.innerHTML='<div role=menu><div role=menuitem class=row>ICU</div><div role=menuitem class=row>ER</div></div>';menu.querySelectorAll('.row').forEach(r=>r.onclick=()=>{unit.textContent=r.textContent;menu.innerHTML=''})};
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===c)));
+next.onclick=()=>{document.body.innerHTML='<h2>Page two</h2><p>Favourite editor</p><input name=b1>'};</script>`;
 const shadow = `<title>Tinyco</title>${top}<h1>Shadow role</h1><x-form></x-form><script>const r=document.querySelector('x-form').attachShadow({mode:'open'});r.innerHTML='<style>button{padding:8px}</style><button type=button>Begin</button>';r.querySelector('button').onclick=()=>{r.innerHTML='<label for=n>Nickname</label><input id=n><label for=p>Password hint code</label><input id=p><button type=button>Submit</button>';r.querySelector('button').onclick=()=>window.__sent++}</script>`;
 
 export const start = () => new Promise((r) => {
@@ -38,7 +47,7 @@ export const start = () => new Promise((r) => {
     a.setHeader('content-type', 'text/html');
     const p = q.url.split('?')[0];
     const pages = { '/job': job.replace('LINK', "location.href='/apply'"), '/tab': job.replace('LINK', "window.open('/apply')"), '/trap': job.replace('LINK', "location.href='https://www.linkedin.com/x'").replace('Join us in this role', 'Join the team'),
-      '/apply': form, '/shadow': shadow, '/framed': `<title>Framed</title>${top}<h1>Framed role</h1><p>Fill in the form below.</p><iframe src="/apply" width=900 height=700></iframe>` };
+      '/apply': form, '/nurse': nurse, '/nurse-job': job.replace('LINK', "location.href='/nurse'").replaceAll('Test Engineer', 'Night Nurse').replace('Join us in this role', 'Join us as Night Nurse'), '/nurse-job2': job.replace('LINK', "location.href='/nurse?2'").replaceAll('Test Engineer', 'Day Nurse').replace('Join us in this role', 'Join us as Day Nurse'), '/shadow': shadow, '/framed': `<title>Framed</title>${top}<h1>Framed role</h1><p>Fill in the form below.</p><iframe src="/apply" width=900 height=700></iframe>` };
     a.statusCode = pages[p] ? 200 : 404; a.end(pages[p] || '<h1>Not here</h1>');
   }).listen(0, '127.0.0.1', () => r({ url: `http://127.0.0.1:${s.address().port}`, stop: () => { s.closeAllConnections(); s.close(); } }));
 });

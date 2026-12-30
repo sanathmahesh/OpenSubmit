@@ -102,7 +102,7 @@ const LOOK = 'OpenSubmit does not know this page, so find the way yourself: call
 export class Harness {
   constructor({ vault } = {}) { this.accounts = new Accounts(vault); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.reset(); }
   // lists: choices seen in an opened list that made the question the person's. started: something was already filled.
-  reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.popup = null; }
+  reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.fresh = null; this.trail = []; this.popup = null; }
 
   async browser() {
     if (this.page && !this.page.isClosed()) return this.page;
@@ -515,7 +515,7 @@ export class Harness {
       if (!f) { if (id in answers) { this.trouble[id] = 'gone'; out.problems.push({ id, why: 'the question disappeared after filling, so it could not be checked' }); } continue; }
       const last = shouldSay(w);
       const good = matches(f, w);
-      if (good) { delete this.trouble[id]; if (id in answers) { out.filled.push(id); if (this.who[id] === 'your AI') rememberAnswer(f, w.value); } } else {
+      if (good) { delete this.trouble[id]; if (id in answers) { out.filled.push(id); if (['your AI', 'you'].includes(this.who[id])) rememberAnswer(f, w.value); } } else {
         this.trouble[id] = 'does not match'; out.problems.push({ id, why: 'the box does not say what we typed', ...(isPersonal(f) ? { wanted: '[personal]', page_says: f.value ? '[answered]' : '(blank)' } : { wanted: last, page_says: f.value || '(blank)' }) });
       }
     }

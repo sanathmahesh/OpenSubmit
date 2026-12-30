@@ -138,6 +138,12 @@ export function scanPage(arg = {}) {
   const labelOf = (el) => {
     if (el.dataset.osLabel) return el.dataset.osLabel; // left by sites/index.js
     const l = labelEl(el);
+    // A label around a typing box can also hold the list of suggestions, so there only the words before the box count.
+    if (l?.contains(el) && !/^(radio|checkbox|file)$/.test(el.type)) {
+      const said = [];
+      for (let p = el; p !== l; p = p.parentElement) for (let k = p.previousElementSibling; k; k = k.previousElementSibling) { const t = seenText(k); if (clean(t)) said.unshift(t.trim()); }
+      if (clean(said.join(' '))) return said.join(' ');
+    }
     if (l && clean(words(l))) return words(l);
     const by = byIds(el.getAttribute('aria-labelledby'));
     if (by) return by;
@@ -366,10 +372,11 @@ export function scanPage(arg = {}) {
     for (const r of roots) for (const e of r.querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot);
     const hosts = (el) => { const h = []; for (let r = el.getRootNode(); r.host; r = r.host.getRootNode()) h.push(r.host); return h; };
     const REAL = 'a[href], button, input, textarea, select, summary, [role="button"], [role="link"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="combobox"], [role="gridcell"], [role="treeitem"], [contenteditable="true"], [aria-haspopup]';
+    const typeable = (el) => el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|file|submit|button|image|range|color|reset)$/.test(el.type));
     const els = roots.flatMap((r) => [...r.querySelectorAll('*')]).filter((el) => {
       if (el.closest('svg') || el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
       if (el.matches(REAL)) return !/^(hidden|password)$/.test(el.type) && !twin(el);
-      if (el.matches('label, html, body') || el.closest(REAL)?.contains(el) || el.closest('label')) return false;
+      if (el.matches('label, html, body') || el.closest(REAL)?.contains(el) || (el.closest('label') && ![...el.closest('label').querySelectorAll('input, textarea')].some(typeable))) return false;
       // Sites also make plain boxes clickable. The hand shaped mouse pointer gives them away.
       return getComputedStyle(el).cursor === 'pointer' && (!el.parentElement || getComputedStyle(el.parentElement).cursor !== 'pointer') && !el.querySelector(REAL);
     });
@@ -378,7 +385,6 @@ export function scanPage(arg = {}) {
       return clean(words(el) || el.value || el.getAttribute('aria-label') || byIds(el.getAttribute('aria-labelledby')) || el.title || el.querySelector('img')?.alt, 200);
     };
     const inPopup = (el) => Boolean(el.closest('[role="listbox"], [role="menu"], [role="grid"], [role="tree"]'));
-    const typeable = (el) => el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|file|submit|button|image|range|color|reset)$/.test(el.type));
     for (const el of els) {
       const real = /^(checkbox|radio|file)$/.test(el.type) || el.tagName === 'SELECT';
       if (!(real ? canSee(el) : seen(el) && !muted(el)) || !hosts(el).every(seen)) continue;

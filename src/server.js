@@ -9,12 +9,14 @@ import { readResume } from './resume.js';
 import { norm } from './rules.js';
 import { profileSaver } from './profile.js';
 import { look, act } from './guide.js';
+import { facts, needsProof } from './facts.js';
+import { openJob, withLearned, fillLearned, autofillLearned, nextLearned } from './learn.js';
 import { addJobTools } from './jobs/tools.js';
 
 const RULES = `You help the user apply to jobs. You write the answers; these tools do the clicking.
 How: open_job, then on every page: autofill, then answer what is left with ONE fill_answers call, then next_page. Repeat until the last page.
 - Only use facts from the profile (get_profile), the resume or the user. Never invent or stretch anything.
-- still_needed lists required questions that are still blank. Answer the ones you have facts for. Ask the user about the rest, all in one message, and wait. Leave optional ones blank.
+- still_needed lists required questions that are still blank. Answer the ones you have facts for. Ask the user about the rest, all in one message, and wait. If they aren't there to answer, call ask_later and go on with the next job. Leave optional ones blank.
 - Questions marked ask_user are the user's to answer, never yours to work out. Use what they already told you or ask them, and put those ids in user_said in the same call.
 - If a choice is not on the site's list, leave it blank, tell the user and carry on. Don't try similar words.
 - Never ask for, or type, a password or a one-time code. OpenSubmit signs in to Workday by itself if the user turned that on. Any other login, code or CAPTCHA is for the user, in the Chrome window.
@@ -28,7 +30,7 @@ const { version } = JSON.parse(fs.readFileSync(new URL('../package.json', import
 async function getProfile({ resume }) {
   const saved = loadProfile();
   const file = resume || (!saved && loadConfig().resume);
-  if (saved && !file) return saved;
+  if (saved && !file) { const known = facts(); return known.length ? { ...saved, the_user_also_said: known } : saved; }
   const next = 'Fill in the shape from the resume text and call save_profile. Dates are MM/YYYY for work and YYYY for education. If the resume gives only a year for a job, leave that date blank and ask the user. Newest first.';
   if (!file) return { empty: true, shape: PROFILE_EXAMPLE, message: 'No profile yet. Ask the user where their resume is, then call get_profile again with the full path.' };
   const r = await readResume(file);
@@ -47,14 +49,15 @@ const ROW = /^((work )?experience|employment|education)\b.* \/ /i;
 const isFact = (id) => ROW.test(id) || CONTACT.test(id.split(' / ').at(-1).trim());
 // Fills from the profile first if the AI skipped that step, then keeps the AI's hands off those facts.
 async function fillSafely(h, answers, said, needsAutofill) {
-  const auto = needsAutofill ? await h.autofill() : null;
+  const auto = needsAutofill ? await autofillLearned(h) : null;
   const mine = {}; const kept = [];
   for (const [id, v] of Object.entries(answers)) {
+    if (!said.includes(id) && needsProof(id, v)) { kept.push({ id, why: 'Not filled. Neither the profile nor the user has mentioned this license or certificate. Ask the user, or call ask_later if they are not here.' }); continue; }
     if (said.includes(id) || !isFact(id)) { mine[id] = v; continue; }
     if (h.who[id] !== 'your profile') kept.push({ id, why: 'Not filled. This fact is not in the saved profile, so only the user can give it. Ask them, then send it again with its id in user_said. Never make one up.' });
     else if (norm(h.wanted[id]?.value ?? v) !== norm(v)) kept.push({ id, why: 'Kept what the saved profile says. If the user wants something else here, send it again with its id in user_said.' });
   }
-  const out = await h.fill(mine, { confirmed: said });
+  const out = await fillLearned(h, mine, said);
   out.problems = [...(auto?.problems || []).filter((x) => !(x.id in mine) && !kept.some((k) => k.id === x.id)), ...kept, ...out.problems];
   if (auto?.filled?.length) out.filled_from_profile = auto.filled;
   return out;
@@ -64,18 +67,18 @@ export function buildServer(h = new Harness()) {
   const server = new McpServer({ name: 'opensubmit', version }, { instructions: RULES });
   const save = profileSaver();
   let page = ''; let autofilled = null;
-  const see = (v) => { page = `${v.job}|${v.page}`; return v; };
-  const autofill = async () => { const r = await h.autofill(); autofilled = page; return r; };
+  const see = async (v) => { page = `${v.job}|${v.page}`; return withLearned(h, v); };
+  const autofill = async () => { const r = await autofillLearned(h); autofilled = page; return r; };
   const tool = (name, description, inputSchema, run) => server.registerTool(name, { description, inputSchema }, async (a) => {
     try { return { content: [{ type: 'text', text: JSON.stringify(await run(a)) }] }; } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message.split('\n')[0] }] }; }
   });
-  tool('open_job', 'Open a job link in Chrome and get to the application form.', { url: z.string().url() }, async ({ url }) => { autofilled = null; return see(await h.open(url)); });
+  tool('open_job', 'Open a job link in Chrome and get to the application form.', { url: z.string().url() }, async ({ url }) => { autofilled = null; return see(await openJob(h, url)); });
   tool('get_questions', 'Read the questions on the page as it is now, for example after the user signs in.', {}, async () => see(await h.questions()));
   tool('autofill', 'Fill everything the saved profile already knows: contact details, work history, education, resume. Call it once on every page, before fill_answers. It adds rows for more jobs or schools by itself.', {}, autofill);
   tool('fill_answers', 'Fill many answers at once, for example {"answers": {"Have you worked here before?": "No", "Skills": ["Python", "SQL"]}}. Keys are question ids, copied exactly. If a question has options, copy one exactly. If it is a dropdown or search with no options shown, send your answer: a wrong one changes nothing and comes back with choices from the list. For a list inside groups write "Group > Choice". Everything under filled was read back from the page and is right.',
     { answers: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])), user_said: z.array(z.string()).optional().describe('The ids in this call that the user answered in their own words: anything marked ask_user, and any name, contact detail, job or school that is not in the profile. Never list one you worked out yourself.') },
     async ({ answers, user_said }) => { const first = autofilled !== page; const r = await fillSafely(h, Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, plain(v)])), user_said || [], first); autofilled = page; return r; });
-  tool('next_page', 'Save this page to the log and go to the next one. Returns the new questions. Never submits.', {}, async () => see(lastPage(await h.next())));
+  tool('next_page', 'Save this page to the log and go to the next one. Returns the new questions. Never submits.', {}, async () => see(lastPage(await nextLearned(h))));
   const step = (v) => (v.questions ? see(lastPage(v)) : v);
   tool('look_at_page', 'For a site or a control OpenSubmit doesn\'t know. Lists what is on the page now, with a number for each thing that can be clicked or typed in.', {}, async () => step(await look(h)));
   tool('page_action', 'Do one thing on the page: click thing number n, or put text in it. Returns the page as it is afterwards, with new numbers. It can\'t submit, sign in or upload.',

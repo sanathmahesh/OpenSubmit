@@ -151,7 +151,7 @@ test('the page is read before a job is handed out, and it can lose its place', a
 test('nothing here can submit or switch auto-submit on', async () => {
   saveConfig({ auto_submit: false }); const names = [];
   addJobTools((name) => names.push(name));
-  assert.deepEqual(names, ['save_search', 'find_jobs', 'get_jobs', 'linkedin_alerts', 'add_jobs', 'next_job', 'finish_job']);
+  assert.deepEqual(names, ['save_search', 'find_jobs', 'get_jobs', 'linkedin_alerts', 'add_jobs', 'next_job', 'ask_later', 'save_answers', 'finish_job']);
   const code = fs.readdirSync(new URL('../src/jobs', import.meta.url)).map((f) => fs.readFileSync(new URL(`../src/jobs/${f}`, import.meta.url), 'utf8')).join('\n');
   assert.doesNotMatch(code, /saveConfig|\.submit\(/);
 });

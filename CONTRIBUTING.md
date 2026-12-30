@@ -28,6 +28,8 @@ The AI decides what to say. Plain code does the clicking, typing and checking.
 | `src/scan.js` | Runs inside the web page and turns it into a list of questions |
 | `src/harness.js` | Clicks, types, reads every box back, and moves between pages |
 | `src/guide.js` | For sites it doesn't know: shows the AI what's on the page, and decides which clicks are allowed |
+| `src/learn.js` | Remembers which steps worked on a site, as fingerprints only |
+| `src/facts.js` | Asks the person once for facts the profile lacks, and lets the job wait |
 | `src/rules.js` | Decides which questions only the person can answer |
 | `src/store.js` | Keeps the profile, saved answers, settings and log |
 | `src/resume.js` | Gets the words out of a PDF or Word resume |

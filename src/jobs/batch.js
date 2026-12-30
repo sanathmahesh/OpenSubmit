@@ -5,11 +5,14 @@ import { change, read } from './files.js';
 import { company, sameTitle } from './match.js';
 import { fillIn, ranked } from './find.js';
 import { need } from './search.js';
+import { doneWaiting, jobAnswers, openQuestions } from '../facts.js';
 import { neverOpen } from './sources.js';
 
 const DAY = 864e5;
 const day = (t) => new Date(t).toLocaleDateString('en-CA'); // the person's own day, not UTC
 const COUNTS = new Set(['taken', 'submitted', 'unclear', 'refused', 'ready', 'needs_user']); // skipped and closed jobs don't use up the cap
+// A job waiting for an answer costs no slot today, but its twin at the same company still must not go out.
+const HELD = new Set([...COUNTS, 'waiting']);
 const key = (u) => { try { return jobKey(u); } catch { return u; } };
 
 // What the application log says wins over what the AI says.
@@ -24,18 +27,32 @@ export function batchStatus({ now = Date.now(), search = need() } = {}) {
 
 function picks(search, { queue, apps }, now) {
   const done = new Set(queue.map((q) => q.id));
-  const sent = [...queue.filter((q) => COUNTS.has(q.state)), ...[...apps.values()].filter((a) => !queue.some((q) => q.key === a.key)).map((a) => ({ title: a.job, company: '', at: Date.parse(a.started) }))];
+  const sent = [...queue.filter((q) => HELD.has(q.state)), ...[...apps.values()].filter((a) => !queue.some((q) => q.key === a.key)).map((a) => ({ title: a.job, company: '', at: Date.parse(a.started) }))];
   return ranked({ search, now }).filter((j) => j.score >= search.match_threshold && j.direct && !neverOpen(j.url) && !done.has(j.id) && !(j.urls || [j.url]).some((u) => apps.has(key(u))))
     // The same job title at one company goes out once, even if it is listed in five cities.
     .filter((j) => !sent.some((q) => q.company && company(q.company) === company(j.company) && sameTitle(q.title, j.title)))
     .filter((j) => sent.filter((q) => q.company && company(q.company) === company(j.company) && now - q.at < 30 * DAY).length < search.company_cap);
 }
 
-export async function nextJob({ now = Date.now(), opener } = {}) {
+// Every answer also says what is still waiting for the person, so all of it can be asked in one message.
+export async function nextJob(o) {
+  const r = await pickNext(o); const open = openQuestions();
+  return open.length ? { ...r, questions_waiting: open, ...(r.state === 'apply' ? {} : { ask_now: 'Ask the user all of questions_waiting in one message, then call save_answers. The jobs that were waiting come back from next_job.' }) } : r;
+}
+async function pickNext({ now = Date.now(), opener } = {}) {
   const search = need(); const st = batchStatus({ now, search });
   const open = st.queue.find((q) => q.state === 'taken');
   if (open) return { state: 'unfinished', job: { id: open.id, title: open.title, company: open.company, url: open.url }, message: 'This one was started and never finished. Open it with open_job, or close it with finish_job.' };
   if (!st.left) return { state: 'done_for_today', used: st.used, message: `The daily cap of ${search.daily_cap} is reached. Stop here. Raise it only if the user asks.` };
+  // Jobs the person has answered for go first.
+  for (const w of st.queue.filter((q) => q.state === 'waiting')) {
+    const a = jobAnswers(w.url);
+    if (a.open) continue;
+    const took = change('queue.json', {}, (q) => { if (q[w.id]?.state !== 'waiting') return false; Object.assign(q[w.id], { state: 'taken', at: now }); return true; });
+    if (!took) continue;
+    return { state: 'apply', resumed: true, left_today: st.left - 1, auto_submit: loadConfig().auto_submit, job: { id: w.id, title: w.title, company: w.company, url: w.url, score: w.score }, answers: a.answers,
+      message: 'The user has answered what this job was waiting for. If an answer rules the job out, call finish_job with "skipped". Otherwise open it with open_job, fill it in again, and use their answers, with those ids in user_said.' };
+  }
   // Read the page before spending a slot on it: many lists leave the description out, and it can change the score.
   for (let tries = 0; tries < 25; tries++) {
     const job = picks(search, st, now)[0];
@@ -50,7 +67,7 @@ export async function nextJob({ now = Date.now(), opener } = {}) {
     return {
       state: 'apply', left_today: st.left - 1, auto_submit: auto,
       job: { id: job.id, title: job.title, company: job.company, place: job.location, url: job.url, score: job.score, why: job.why, found_on: job.sources, description: job.description || 'Not available. Read the job page before you apply.' },
-      message: `${job.description ? 'Read the description first. ' : ''}If it does not suit the user, call finish_job with "skipped". Otherwise call open_job with the url and fill it in. ${auto ? 'At the review page call submit.' : 'Auto-submit is off, so stop at the review page and let the user press Submit.'} If a question is the user's to answer and they are not here, call finish_job with "needs_user". Then call next_job.`,
+      message: `${job.description ? 'Read the description first. ' : ''}If it does not suit the user, call finish_job with "skipped". Otherwise call open_job with the url and fill it in. ${auto ? 'At the review page call submit.' : 'Auto-submit is off, so stop at the review page and let the user press Submit.'} If it needs something only the user knows, such as a license, call ask_later with the questions, and carry on with the next job. For anything else that needs them, call finish_job with "needs_user". Then call next_job.`,
     };
   }
   const waiting = ranked({ search, now }).filter((j) => j.score >= search.match_threshold && !j.direct).length;
@@ -64,7 +81,8 @@ export function finishJob({ id, result, note = '' }) {
     const real = truth(j, apps);
     if (['submitted', 'unclear', 'refused'].includes(real)) j.state = real;
     else if (result === 'submitted') return { saved: false, message: 'The application log does not show it as submitted, so it is not recorded as submitted. Call submit, or confirm_submitted after the user presses Submit.' };
-    else if (result === 'again') { delete q[id]; return { saved: true, state: 'back on the list' }; } else j.state = result;
+    else if (result === 'again') { doneWaiting(j.url); delete q[id]; return { saved: true, state: 'back on the list' }; } else j.state = result;
+    if (j.state !== 'waiting') doneWaiting(j.url);
     if (note) j.note = String(note).slice(0, 500);
     return { saved: true, state: j.state };
   });
@@ -72,6 +90,12 @@ export function finishJob({ id, result, note = '' }) {
 
 // One line per job for the person: what went out, what is waiting for them, and why the rest was passed over.
 export function batchReport(o = {}) {
+  const open = openQuestions();
   const { queue, used, left } = batchStatus(o);
-  return { used_today: used, left_today: left, jobs: queue.sort((a, b) => b.at - a.at).slice(0, 50).map(({ id, state, title, company: c, url, score, note, at }) => ({ id, state, title, company: c, url, score, ...(note ? { note } : {}), on: day(at) })) };
+  return { used_today: used, left_today: left, ...(open.length ? { questions_waiting: open } : {}), jobs: queue.sort((a, b) => b.at - a.at).slice(0, 50).map(({ id, state, title, company: c, url, score, note, at }) => ({ id, state, title, company: c, url, score, ...(note ? { note } : {}), on: day(at) })) };
 }
+
+// The job from the batch that is open now, if it is one. It can wait for an answer, and then the next one can start.
+const taken = (q, url) => Object.values(q).find((x) => x.state === 'taken' && (x.key === key(url) || x.url === url));
+export const inBatch = (url) => taken(read('queue.json', {}), url);
+export const putAside = (url) => change('queue.json', {}, (q) => { const hit = taken(q, url); if (hit) hit.state = 'waiting'; return Boolean(hit); });
