@@ -16,7 +16,8 @@ export function adapt({ text, shown, note, fileName, star }) {
     const input = g.querySelector('input[type="file"]');
     if (!label || !shown(g)) return;
     const o = { osLabel: label, osRequired: (star.test(label) || g.getAttribute('aria-required') === 'true') && 1 };
-    if (input) { note(g, { osKind: false }); note(input, o); } else note(g, { ...o, osKind: 'file', osValue: fileName(g) });
+    if (input) { note(g, { osKind: false }); note(input, { ...o, osValue: '' }); } // still here means the upload has not worked, whatever the box itself says
+    else note(g, { ...o, osKind: 'file', osValue: fileName(g) });
   });
   // Greenhouse: school and job rows are only numbered in their ids.
   document.querySelectorAll('input[id], select[id]').forEach((i) => {
