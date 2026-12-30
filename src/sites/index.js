@@ -1,0 +1,149 @@
+// One file per job site. This file holds what they share: the notes, lists, Yes/No buttons and uploads.
+import { norm } from '../rules.js';
+import * as greenhouse from './greenhouse.js';
+import * as lever from './lever.js';
+import * as ashby from './ashby.js';
+
+// To add a site: write src/sites/<site>.js with an adapt() function, and add it here.
+const SITES = [greenhouse, lever, ashby];
+
+// shared() runs INSIDE the page, so it must stay self-contained.
+// The notes it leaves (data-os-*) are read by scanPage. Nothing a person can see changes.
+//   osLabel, osRequired, osSection, osValue   what scanPage should use instead of its own reading
+//   osKind   'list' (opens on click, filters as you type), 'yesno' (a pair of buttons), 'file' (an upload whose box is gone)
+//   osGroup  on the box around radios or checkboxes      osSkip  not a question
+//   osClosed on <html>: the job is closed
+function shared() {
+  const text = (el) => (el?.innerText || '').replace(/\s+/g, ' ').trim();
+  const shown = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 4 && r.height > 4 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const star = /[*✱]\s*$/;
+  const note = (el, o) => { for (const [k, v] of Object.entries(o)) { if (v === undefined || v === false) delete el.dataset[k]; else if (el.dataset[k] !== String(v)) el.dataset[k] = String(v); } };
+  const fileName = (el) => (el?.innerText || '').split('\n').map((l) => l.trim()).find((l) => /\.(pdf|docx?|txt|rtf)$/i.test(l)) || '';
+
+  // React-select lists (Greenhouse). The real input is 2 pixels wide, so go by the box around it.
+  document.querySelectorAll('.select__control').forEach((c) => {
+    const input = c.querySelector('input[role="combobox"], input.select__input');
+    if (!input) return;
+    const picked = [...c.querySelectorAll('.select__single-value, .select__multi-value__label')].map(text).filter(Boolean);
+    note(input, shown(c) ? { osKind: 'list', osValue: picked.join('; '), osSkip: false } : { osSkip: 1 });
+  });
+  // The invisible twin that react-select keeps so the browser can check "required".
+  document.querySelectorAll('input[aria-hidden="true"][tabindex="-1"]').forEach((i) => { if (i.type !== 'file') note(i, { osSkip: 1 }); });
+
+  return { text, shown, note, fileName, star };
+}
+// Playwright runs this text in the page, so each site's function arrives whole.
+export const adaptPage = `(() => { delete document.documentElement.dataset.osClosed; const t = (${shared})(); ${SITES.map((s) => `(${s.adapt})(t);`).join('\n')} })()`;
+
+// Some companies show the Greenhouse or Ashby form inside their own page. Returns its address.
+export function embeddedForm() {
+  const f = [...document.querySelectorAll('iframe')].map((i) => i.src).find((s) => {
+    try { const u = new URL(s); return u.protocol === 'https:' && ((/(^|\.)greenhouse\.io$/.test(u.hostname) && /\/embed\/job_app/.test(u.pathname)) || (u.hostname === 'jobs.ashbyhq.com' && u.pathname.length > 1)); } catch { return false; }
+  });
+  return f || null;
+}
+
+// Every choice showing in an open list, each tagged so it can be clicked.
+export function listChoices() {
+  const out = [];
+  document.querySelectorAll('[data-os-choice]').forEach((o) => o.removeAttribute('data-os-choice'));
+  document.querySelectorAll('.select__option, [role="listbox"] [role="option"], .dropdown-results > div').forEach((o) => {
+    const r = o.getBoundingClientRect(); const t = o.innerText.replace(/\s+/g, ' ').trim();
+    if (!t || r.height < 5 || o.closest('[aria-label="items selected"]') || /^(loading|searching)\b/i.test(t)) return;
+    o.setAttribute('data-os-choice', String(out.length)); out.push(t);
+  });
+  return out;
+}
+
+const STATES = 'Alabama AL Alaska AK Arizona AZ Arkansas AR California CA Colorado CO Connecticut CT Delaware DE Florida FL Georgia GA Hawaii HI Idaho ID Illinois IL Indiana IN Iowa IA Kansas KS Kentucky KY Louisiana LA Maine ME Maryland MD Massachusetts MA Michigan MI Minnesota MN Mississippi MS Missouri MO Montana MT Nebraska NE Nevada NV New_Hampshire NH New_Jersey NJ New_Mexico NM New_York NY North_Carolina NC North_Dakota ND Ohio OH Oklahoma OK Oregon OR Pennsylvania PA Rhode_Island RI South_Carolina SC South_Dakota SD Tennessee TN Texas TX Utah UT Vermont VT Virginia VA Washington WA West_Virginia WV Wisconsin WI Wyoming WY District_of_Columbia DC'
+  .split(' ').reduce((a, x, i, l) => (i % 2 ? a : [...a, [norm(x.replace(/_/g, ' ')), norm(l[i + 1])]]), []);
+const region = (s) => STATES.find(([full, ab]) => norm(s) === full || norm(s) === ab)?.[0] || norm(s);
+const country = (s) => { const n = norm(String(s).replace(/\(?\+\d[\d -]*\)?\s*$/, '')); return /^(usa?|united states( of america)?)$/.test(n) ? 'united states' : n; };
+
+export const isLocation = (label) => /^(current |your )?location( \(city\))?$/i.test(label);
+const isCountry = (label) => /^country( code)?$/i.test(label);
+export const locationOf = (p) => [p.city, p.state].filter(Boolean).join(', ');
+
+// The same place or country written another way ("PA" and "Pennsylvania") is a match. A different one never is.
+export function pickPlace(label, want, options) {
+  let hits = [];
+  if (isLocation(label)) {
+    const w = String(want).split(',').map((x) => x.trim()).filter(Boolean);
+    if (w.length < 2) return null; // a city name alone is not enough to know which one
+    hits = options.filter((o) => { const g = o.split(',').map((x) => x.trim()); return norm(g[0]) === norm(w[0]) && region(g[1] || '') === region(w[1]) && (!w[2] || !g[2] || country(g[2]) === country(w[2])); });
+  } else if (isCountry(label)) hits = options.filter((o) => country(o) === country(want));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// Greenhouse asks for the month and the year of a date in separate boxes.
+export function datePart(label, v) {
+  if (!v || !/date|month|year/i.test(label)) return v;
+  const m = String(v).match(/^(\d{1,2})\/(\d{4})$/);
+  if (/month/i.test(label)) return m ? MONTHS[m[1] - 1] : '';
+  return /year/i.test(label) ? String(v).slice(-4) : v;
+}
+
+// Pick from a list that opens when clicked and filters as you type.
+// Never presses Enter: on these sites Enter takes whatever is highlighted, or sends the form.
+export async function fillList(h, f, value, pick) {
+  const all = Array.isArray(value) ? value : [value];
+  const got = [];
+  for (const want of all.map(String)) {
+    const choose = (options) => pick(want, options) || pickPlace(f.label, want, options);
+    await h.scan({ mark: f.id });
+    const input = h.at('field');
+    const box = (await input.evaluateHandle((el) => el.closest('.select__control') || el)).asElement();
+    await box.scrollIntoViewIfNeeded(); await box.click();
+    await h.page.waitForTimeout(250);
+    let options = await h.page.evaluate(listChoices);
+    let o = choose(options);
+    if (!o) {
+      const before = options.join('|');
+      const typed = isLocation(f.label) ? want.split(',')[0] : want;
+      await input.fill(''); await input.pressSequentially(typed, { delay: 25 });
+      for (let i = 0, last = null; i < 25 && !o; i++) {
+        await h.page.waitForTimeout(200);
+        const now = await h.page.evaluate(listChoices);
+        if (now.length) options = now;
+        const key = now.join('|');
+        if (now.length && key === last && key !== before) o = choose(now); // let the list settle first
+        if (!o && now.length && key === last && key !== before && i > 8) break;
+        last = key;
+      }
+    }
+    if (!o) {
+      await input.fill('').catch(() => {}); await h.closeLists();
+      return { ok: false, why: options.length ? 'not one of the options' : 'the list had nothing for this', options: options.slice(0, 20) };
+    }
+    // The list may redraw between reading and clicking, so find the same choice again rather than wait.
+    let clicked = false;
+    for (let i = 0; i < 5 && !clicked; i++) {
+      const at = (await h.page.evaluate(listChoices)).indexOf(o);
+      if (at >= 0) clicked = await h.page.locator(`[data-os-choice="${at}"]`).first().click({ timeout: 1000 }).then(() => true, () => false);
+      if (!clicked) await h.page.waitForTimeout(200);
+    }
+    if (!clicked) { await h.closeLists(); return { ok: false, why: 'the list kept changing, so nothing was picked' }; }
+    await h.page.waitForTimeout(250);
+    got.push(o);
+  }
+  await h.closeLists();
+  return { ok: true, picked: Array.isArray(value) ? got : got[0] };
+}
+
+export async function fillYesNo(h, f, value) {
+  const want = /^(yes|true)$/i.test(String(value)) ? 'Yes' : /^(no|false)$/i.test(String(value)) ? 'No' : null;
+  if (!want) return { ok: false, why: 'answer Yes or No', options: ['Yes', 'No'] };
+  if (f.value !== want) await h.at('field').locator('button').filter({ hasText: new RegExp(`^\\s*${want}\\s*$`, 'i') }).click();
+  return { ok: true, picked: want };
+}
+
+// Lever reads the resume after it arrives and fills boxes by itself. Wait for that before typing.
+export async function waitForUpload(h) {
+  for (let i = 0; i < 60; i++) {
+    const busy = await h.page.evaluate(() => [...document.querySelectorAll('.resume-upload-working, .resume-upload-label-working')].some((e) => e.getBoundingClientRect().height > 0));
+    if (!busy) break;
+    await h.page.waitForTimeout(250);
+  }
+  await h.page.waitForTimeout(300);
+}

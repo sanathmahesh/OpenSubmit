@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-const [major, minor] = process.versions.node.split('.').map(Number);
-if (major < 20 || (major === 20 && minor < 11)) { console.error(`OpenSubmit needs Node 20.11 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
+if (Number(process.versions.node.split('.')[0]) < 22) { console.error(`OpenSubmit needs Node 22 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
 
 const [cmd, ...args] = process.argv.slice(2);
 const arg = args.find((a, i) => !a.startsWith('--') && !['--model', '--url'].includes(args[i - 1]));
@@ -19,12 +18,28 @@ opensubmit apply <job link>   apply with a model on this computer (Ollama, LM St
                               --model <name>  --url <http://localhost:11434/v1>
 opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
+opensubmit answers            your saved visa, salary and personal answers
 opensubmit log                what you applied to, and what looks off
+opensubmit auto-login on      make Workday accounts and sign in by itself
+opensubmit accounts           which accounts it has (save, show or forget one with its job link)
+opensubmit sign-out           delete the saved Chrome logins
 opensubmit auto-submit on     let it press Submit when everything checks out
-opensubmit update             get the newest version`;
+opensubmit update             get the newest version
+
+Finding jobs:
+opensubmit search             show or change what you're looking for
+opensubmit find               look through every job board (--minutes 20 to stop early)
+opensubmit jobs               the best matches so far (--limit 50)
+opensubmit add <file>         add jobs from a saved LinkedIn alert email or a list of links
+opensubmit batch              what was applied to, and what is waiting for you
+opensubmit batch run          apply to the best matches with a model on this computer`;
 
 const run = async () => {
-  if (cmd === 'mcp') { await useChrome(); return (await import('./server.js')).serve(); }
+  if (cmd === 'mcp') {
+    // When the AI app closes, close Chrome too. Windows never tells us to stop, so watch for the pipe ending.
+    process.stdin.once('end', () => (process.listenerCount('SIGTERM') ? process.emit('SIGTERM') : process.exit(0)));
+    await useChrome(); return (await import('./server.js')).serve();
+  }
   if (cmd === 'setup' || cmd === 'init') {
     const { setup } = await import('./setup.js');
     const ok = process.stdin.isTTY ? await person((ask) => setup(say, ask)) : await setup(say);
@@ -42,6 +57,7 @@ const run = async () => {
     store.saveConfig({ auto_submit: true });
     return say('Auto-submit is on. It still stops if anything is blank, wrong or needs you.');
   }
+  if (['auto-login', 'accounts', 'sign-out'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
   if (cmd === 'log') {
     const all = store.listApplications();
     if (!all.length) say('No applications yet.');
@@ -59,6 +75,11 @@ const run = async () => {
     if (r.not_in_resume.length) say(`\nNot found in your resume, so check these:\n- ${r.not_in_resume.join('\n- ')}`);
     return;
   }
+  if (cmd === 'answers') {
+    if (!process.stdin.isTTY) { process.exitCode = 1; return say('Only you can answer these. Run this yourself in a terminal.'); }
+    const { askStanding } = await import('./setup.js');
+    return say(await person((ask) => askStanding(say, ask)) ? '\nSaved.' : 'This version cannot save these yet. Run "opensubmit update".');
+  }
   if (cmd === 'fill' && arg) {
     await useChrome();
     const h = new (await import('./harness.js')).Harness();
@@ -70,6 +91,13 @@ const run = async () => {
     await useChrome();
     const { applyLocally } = await import('./local.js');
     return person((ask) => applyLocally(arg, { say, ask, model: option('model'), url: option('url') }));
+  }
+  if (['search', 'find', 'jobs', 'add', 'batch'].includes(cmd)) {
+    const { jobsCli } = await import('./jobs/cli.js');
+    if (cmd !== 'batch' || args[0] !== 'run') return jobsCli(cmd, args, say);
+    if (!process.stdin.isTTY) throw new Error('"batch run" asks you questions, so run it yourself in a terminal.');
+    await useChrome();
+    return person((ask) => jobsCli(cmd, args, say, ask));
   }
   say(HELP);
 };

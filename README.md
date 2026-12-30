@@ -16,7 +16,7 @@ It's free, and it uses the AI you already have: Claude Code, Codex, or a model r
 
 You need two things first:
 
-- [Node.js](https://nodejs.org) 20.11 or newer (pick the "LTS" download)
+- [Node.js](https://nodejs.org) 22 or newer (pick the "LTS" download)
 - [Google Chrome](https://www.google.com/chrome)
 
 Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:
@@ -25,7 +25,7 @@ Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:
 npx https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz setup
 ```
 
-If it asks "Ok to proceed?", type `y`. Setup checks Chrome, connects OpenSubmit to Claude Code and Codex if you have them, and asks for your resume. To update later, run `~/.opensubmit/opensubmit update`.
+If it asks "Ok to proceed?", type `y`. Setup checks Chrome, connects OpenSubmit to Claude Code and Codex if you have them, asks for your resume, and asks the visa, salary and personal questions most forms repeat. You can skip any of them. To update later, run `~/.opensubmit/opensubmit update`.
 
 <details>
 <summary>Or install from a copy of the code</summary>
@@ -51,7 +51,7 @@ Open a new terminal, start `claude` or `codex`, and say:
 1. **"Set up my OpenSubmit profile from my resume."** It shows you what it found and points out anything that isn't in your resume. Nothing is saved until you say it's right.
 2. **"Use OpenSubmit to apply to this job: (link)"**
 
-It will stop and ask you about things only you should answer, like visas and salary. If the company wants an account, you sign in yourself in the Chrome window.
+Visa, salary and personal questions use the answers you gave during setup. If a form asks something those don't clearly cover, it stops and asks you. If the company uses Workday and wants an account, OpenSubmit can make it and sign in for you, if you say yes during setup. On other sites you sign in yourself in the Chrome window.
 
 ### With a model on your own computer
 
@@ -63,6 +63,9 @@ Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cp
 
 It makes your profile from your resume the first time. You see the model's answers before they go into the form, and questions about visas, salary or personal details never go to the model. If you have several models, choose one with `--model name`. Bigger models make fewer mistakes.
 
+- **If each answer takes minutes,** your model probably writes out its thinking first. Pick one that doesn't. The one we tested, `ai/qwen3:4B-UD-Q4_K_XL` from Docker Hub, took about 7 seconds an answer without a graphics card.
+- **For small models, use `apply`, not Codex.** Codex can run on a local model, but it sends the model a lot of text before the first step, which took over 5 minutes on that same computer.
+
 ### With another AI app
 
 Any app that supports MCP can use it. Setup prints the lines to add to the app's settings.
@@ -71,12 +74,24 @@ Any app that supports MCP can use it. Setup prints the lines to add to the app's
 
 `~/.opensubmit/opensubmit fill "https://the-job-link"` fills in the basics from your profile and leaves the rest to you.
 
+## Let it find the jobs
+
+Tell your AI: "Find jobs for me and apply to the best ones." It asks what you want, then looks through about 65,000 employer job boards (Greenhouse, Lever, Ashby, Workday and 27 other systems) and 22 open job feeds. In a terminal, use `search`, `find`, `jobs` and `batch`.
+
+- The first full search takes hours. It carries on where it stopped, and reads each board at most once a day.
+- Every job gets a score from 0 to 100. Batches take jobs at 70 or above, 10 a day at most. Change both with `search --match_threshold 80 --daily_cap 5`.
+- It always lists the sources that failed or that it can't read, so you know what's missing.
+- LinkedIn limits accounts that use tools like this, so OpenSubmit never opens it. Turn on LinkedIn job alerts and paste the emails, or save one and run `add <file>`. If the employer has its own board, OpenSubmit applies there.
+
+The job readers and the employer list come from [career-ops](https://github.com/career-ops-hq/career-ops) (MIT and CC BY 4.0). Details are in `src/vendor/career-ops/README.md`.
+
 ## What it won't do
 
 - **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
-- **Ask for or type a password** or a sign-in code.
+- **Show a password to your AI.** Each Workday account gets its own random password, kept in your computer's keychain and typed only on that company's site.
+- **Ask for a sign-in code.** Those, and CAPTCHAs, are yours to do.
 - **Get past a CAPTCHA.** It hands it to you.
-- **Answer for you** on visas, background checks, salary, relocation, consent, gender, race, disability or veteran status.
+- **Make up an answer** on visas, background checks, salary, relocation, gender, race, disability or veteran status. It only reuses what you typed yourself, when the question clearly matches. It always asks you about consent and terms.
 - **Pick something "close enough"** when a list doesn't have the right choice. It leaves the box blank and tells you.
 
 AI can still get things wrong. Read the whole application before you press Submit.
@@ -89,6 +104,7 @@ Everything is in one folder on your computer, `.opensubmit` in your home folder:
 | --- | --- |
 | Your profile | `profile.json` |
 | Answers to ordinary questions, so you aren't asked twice | `answers.json` |
+| Your visa, salary and personal answers. Change them with `~/.opensubmit/opensubmit answers` | `standing.json` |
 | Every application: questions, answers, who answered, and a picture | `applications/` |
 | Chrome's sign-ins for job sites | `browser/` |
 
@@ -122,11 +138,16 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | --- | --- |
 | Filling a whole practice form that copies Workday's quirks | Yes, by automatic tests |
 | Stopping before Submit when something is off | Yes, on the practice form |
+| Greenhouse, Lever and Ashby forms | Yes, two real jobs on each, filled with made-up details up to Submit. Never sent, and their CAPTCHAs are untested |
 | Reading PDF and Word resumes | Yes, on a made-up resume |
 | Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made a few mistakes, and the checks caught some of them, so read it before you save |
-| A whole application through Claude Code, Codex or a local model | Not yet |
+| A whole practice form with a small local model (Qwen3 4B in Ollama, using `apply`) | Yes, in about 50 seconds without a graphics card |
+| LM Studio and llama.cpp | Not yet |
+| Codex using OpenSubmit's tools | Yes, with a local model |
+| Claude Code or Codex doing a whole application with their usual models | Not yet |
 | Sending a real application | Not yet |
-| Windows | Not yet |
+| Installing on Windows, and filling the practice form there | Yes, by automatic tests. Nobody has used it on their own Windows computer yet |
+| Mac | Automatic tests are still waiting to run |
 
 ## Help out
 
