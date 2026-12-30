@@ -1,0 +1,27 @@
+name: Something else is broken
+description: Installing, connecting an AI, reading a resume, or the log
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Don't include your real resume, profile or answers.**"
+  - type: textarea
+    id: happened
+    attributes:
+      label: What did you do, and what happened?
+      description: Paste any error message, with your name and folder names taken out.
+    validations: { required: true }
+  - type: input
+    id: computer
+    attributes:
+      label: Mac, Windows or Linux?
+    validations: { required: true }
+  - type: input
+    id: node
+    attributes:
+      label: What does "node --version" say?
+  - type: input
+    id: ai
+    attributes:
+      label: Which AI are you using?
+      placeholder: "Codex, or Ollama with a model name"
