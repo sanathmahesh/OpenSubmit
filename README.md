@@ -16,7 +16,7 @@ It's free, and it uses the AI you already have: Claude Code, Codex, or a model r
 
 You need two things first:
 
-- [Node.js](https://nodejs.org) 20.11 or newer (pick the "LTS" download)
+- [Node.js](https://nodejs.org) 22 or newer (pick the "LTS" download)
 - [Google Chrome](https://www.google.com/chrome)
 
 Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:

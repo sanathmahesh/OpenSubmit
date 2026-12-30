@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: [20, 24]
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -42,7 +42,12 @@ jobs:
           file=$(npm pack --silent)
           npx --yes "./$file" setup
       - run: test -d ~/.opensubmit/app/node_modules/opensubmit
-      - run: claude mcp list | tee claude.txt && grep -i "opensubmit.*connected" claude.txt
+      # Claude Code only starts servers in folders a person has trusted, so check the entry here and start the server ourselves.
+      - run: claude mcp list | tee claude.txt && grep "opensubmit:.*cli.js mcp" claude.txt
+      - name: The installed copy answers an AI
+        run: |
+          hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+          (echo "$hello"; sleep 5) | node ~/.opensubmit/app/node_modules/opensubmit/src/cli.js mcp | grep '"name":"opensubmit"'
       - run: codex mcp list | tee codex.txt && grep "opensubmit.*enabled" codex.txt
       - run: grep "tool_timeout_sec = 900" ~/.codex/config.toml
       - name: The short command (Mac and Linux)

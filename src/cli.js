@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-const [major, minor] = process.versions.node.split('.').map(Number);
-if (major < 20 || (major === 20 && minor < 11)) { console.error(`OpenSubmit needs Node 20.11 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
+if (Number(process.versions.node.split('.')[0]) < 22) { console.error(`OpenSubmit needs Node 22 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
 
 const [cmd, ...args] = process.argv.slice(2);
 const arg = args.find((a, i) => !a.startsWith('--') && !['--model', '--url'].includes(args[i - 1]));
@@ -24,7 +23,11 @@ opensubmit auto-submit on     let it press Submit when everything checks out
 opensubmit update             get the newest version`;
 
 const run = async () => {
-  if (cmd === 'mcp') { await useChrome(); return (await import('./server.js')).serve(); }
+  if (cmd === 'mcp') {
+    // When the AI app closes, close Chrome too. Windows never tells us to stop, so watch for the pipe ending.
+    process.stdin.once('end', () => (process.listenerCount('SIGTERM') ? process.emit('SIGTERM') : process.exit(0)));
+    await useChrome(); return (await import('./server.js')).serve();
+  }
   if (cmd === 'setup' || cmd === 'init') {
     const { setup } = await import('./setup.js');
     const ok = process.stdin.isTTY ? await person((ask) => setup(say, ask)) : await setup(say);

@@ -6,7 +6,7 @@ Job sites change all the time, so the best help is making one more form work, an
 
 ## Get it running
 
-You need Node 20 or newer and Google Chrome.
+You need Node 22 or newer and Google Chrome.
 
 ```
 git clone https://github.com/sanathmahesh/OpenSubmit.git
