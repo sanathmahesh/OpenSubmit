@@ -28,25 +28,44 @@ export const findChrome = () => {
 };
 
 // .cmd files on Windows only run through a shell, so quote what goes in.
-const run = (exe, args) => {
+const run = (exe, args, timeout = 60000) => {
   const shell = win && /\.(cmd|bat)$/i.test(exe);
   const q = (s) => (/^[\w./:\\=@-]+$/.test(s) ? s : `"${s}"`);
-  const r = spawnSync(shell ? q(exe) : exe, shell ? args.map(q) : args, { shell, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const r = spawnSync(shell ? q(exe) : exe, shell ? args.map(q) : args, { shell, encoding: 'utf8', timeout, windowsHide: true });
   return { ok: r.status === 0, out: `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`.trim() };
 };
 
 // The plain "node" on the PATH keeps working after Homebrew updates, where the full path would not.
 const nodePath = () => { const n = onPath('node'); try { if (n && fs.realpathSync(n) === fs.realpathSync(process.execPath)) return n; } catch { /* use the full path */ } return process.execPath; };
 
+// Build the new copy next to the old one, so a failure halfway leaves the old one working.
+const swapIn = (fill) => {
+  const next = `${appDir()}.new`;
+  fs.rmSync(next, { recursive: true, force: true });
+  fs.mkdirSync(next, { recursive: true });
+  try { fill(next); } catch (e) { fs.rmSync(next, { recursive: true, force: true }); throw e; }
+  fs.rmSync(appDir(), { recursive: true, force: true, maxRetries: 5 });
+  fs.renameSync(next, appDir());
+};
+
+// npx keeps using the first copy it downloaded, so updates go through npm.
+export const SOURCE = 'https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz';
+export function update(source = process.env.OPENSUBMIT_SOURCE || SOURCE) {
+  if (path.relative(appDir(), pkgDir).startsWith('..')) throw new Error(`This copy runs from ${pkgDir}. Update it with "git pull" and "npm install" there.`);
+  const npm = onPath('npm');
+  if (!npm) throw new Error('npm is missing. It comes with Node: https://nodejs.org');
+  swapIn((next) => {
+    const r = run(npm, ['install', '--prefix', next, '--prefer-online', '--no-audit', '--no-fund', '--ignore-scripts', source], 5 * 60000);
+    if (!r.ok) throw new Error(`Could not download the new version: ${r.out.split('\n').find((l) => /error/i.test(l)) || r.out}`);
+  });
+  return JSON.parse(fs.readFileSync(path.join(appDir(), 'node_modules', 'opensubmit', 'package.json'), 'utf8')).version;
+}
+
 // npx runs from a temporary folder that npm may clear, so keep a copy that stays put.
 export function installCopy(from = pkgDir) {
   const modules = path.dirname(from);
   if (path.basename(modules) !== 'node_modules' || !/[\\/]_npx[\\/]/.test(from)) return from;
-  const next = `${appDir()}.new`;
-  fs.rmSync(next, { recursive: true, force: true });
-  fs.cpSync(modules, path.join(next, 'node_modules'), { recursive: true, filter: (p) => path.basename(p) !== '.bin' });
-  fs.rmSync(appDir(), { recursive: true, force: true, maxRetries: 5 });
-  fs.renameSync(next, appDir());
+  swapIn((next) => fs.cpSync(modules, path.join(next, 'node_modules'), { recursive: true, filter: (p) => path.basename(p) !== '.bin' }));
   return path.join(appDir(), 'node_modules', path.basename(from));
 }
 
@@ -125,7 +144,8 @@ export async function setup(say, ask) {
   }
 
   const cli = path.join(installCopy(), 'src', 'cli.js');
-  const me = writeLauncher(cli);
+  const file = writeLauncher(cli);
+  const me = /[\s']/.test(file) ? `${win ? '& ' : ''}"${file}"` : file;
   say(`✓ Installed. Your files stay in ${home()}`);
 
   const { done, json } = connect(cli);

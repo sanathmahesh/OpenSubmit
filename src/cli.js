@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-if (Number(process.versions.node.split('.')[0]) < 20) { console.error(`OpenSubmit needs Node 20 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 20 || (major === 20 && minor < 11)) { console.error(`OpenSubmit needs Node 20.11 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
 
 const [cmd, ...args] = process.argv.slice(2);
 const arg = args.find((a, i) => !a.startsWith('--') && !['--model', '--url'].includes(args[i - 1]));
@@ -19,7 +20,8 @@ opensubmit apply <job link>   apply with a model on this computer (Ollama, LM St
 opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
 opensubmit log                what you applied to, and what looks off
-opensubmit auto-submit on     let it press Submit when everything checks out`;
+opensubmit auto-submit on     let it press Submit when everything checks out
+opensubmit update             get the newest version`;
 
 const run = async () => {
   if (cmd === 'mcp') { await useChrome(); return (await import('./server.js')).serve(); }
@@ -28,6 +30,7 @@ const run = async () => {
     const ok = process.stdin.isTTY ? await person((ask) => setup(say, ask)) : await setup(say);
     process.exitCode = ok ? 0 : 1; return;
   }
+  if (cmd === 'update') return say(`Updated to ${(await import('./setup.js')).update()}. Restart your AI to use it.`);
   const store = await import('./store.js');
   if (cmd === 'auto-submit') {
     if (arg === 'off') { store.saveConfig({ auto_submit: false }); return say('Auto-submit is off. You press Submit.'); }
