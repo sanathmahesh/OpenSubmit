@@ -42,15 +42,15 @@ test('SmartRecruiters: a whole application', async (t) => {
   });
   await t.test('jobs and schools get their own rows, and what the resume wrote over is put right', async () => {
     const r = await h.autofill();
-    assert.deepEqual(r.problems.map((p) => p.id), ['City']); // the site says "Pittsburgh, PA, United States", which is not exactly "Pittsburgh"
+    assert.deepEqual(r.problems, []);
     const q = await values();
-    assert.equal(q['First name'], 'Asha'); assert.equal(q['Phone number'], '412-555-0100'); assert.equal(q.Resume, 'asha-resume.pdf'); assert.equal(q.City, undefined);
+    assert.equal(q['First name'], 'Asha'); assert.equal(q['Phone number'], '412-555-0100'); assert.equal(q.Resume, 'asha-resume.pdf'); assert.equal(q.City, 'Pittsburgh, PA, United States');
     assert.equal(q['Experience 1 / Company'], 'Acme'); assert.equal(q['Experience 2 / Title'], 'Intern'); assert.equal(q['Experience 2 / From'], '01/2025'); assert.equal(q['Experience 1 / Description'], 'Built things');
     assert.equal(q['Education 1 / Institution'], 'Monash University'); assert.equal(q['Education 1 / Major'], 'Software Engineering'); assert.equal(q['Education 2 / Institution'], undefined);
   });
   await t.test('the city needs an exact choice, and agreeing needs the person', async () => {
     const near = await h.fill({ City: 'Pittsburg' });
-    assert.ok(near.problems[0].options.includes('Pittsburg, KS, United States')); assert.equal((await values()).City, undefined);
+    assert.ok(near.problems[0].options.includes('Pittsburg, KS, United States')); assert.notEqual((await values()).City, 'Pittsburg, KS, United States');
     const r = await h.fill({ City: 'Pittsburgh, PA, United States', 'Confirm your email': 'asha@example.com', [CONSENT]: 'yes' });
     assert.deepEqual(r.problems, []); assert.deepEqual(r.ask_user, [CONSENT]); assert.deepEqual(r.still_needed, [CONSENT]);
     assert.deepEqual((await h.fill({ [CONSENT]: 'yes' }, { confirmed: [CONSENT] })).still_needed, []);

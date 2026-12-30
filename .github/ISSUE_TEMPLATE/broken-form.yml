@@ -1,0 +1,29 @@
+name: A form it can't handle
+description: OpenSubmit missed a question, filled a box wrong, or got stuck
+labels: [form]
+body:
+  - type: markdown
+    attributes:
+      value: "**Don't include your real answers, and don't post pictures from your `.opensubmit` folder.** Use made-up ones."
+  - type: input
+    id: link
+    attributes:
+      label: Link to the job posting
+      description: Leave out anything after a "?" in the link, which can identify you.
+    validations: { required: true }
+  - type: input
+    id: question
+    attributes:
+      label: Which page and which question?
+      placeholder: "My Experience, Field of Study"
+    validations: { required: true }
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what should have happened?
+    validations: { required: true }
+  - type: input
+    id: setup
+    attributes:
+      label: Your AI and computer
+      placeholder: "Claude Code on a Mac"

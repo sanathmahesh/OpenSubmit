@@ -1,0 +1,61 @@
+name: Tests
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22, 24]
+        # GitHub has few free Macs, so one Node version is enough there.
+        exclude: [{ os: macos-latest, node: 22 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ matrix.node }}', cache: npm }
+      - run: npm ci
+      - run: npm test
+  # Installs the way a person would, with the real Claude Code and Codex. Neither needs an account for this.
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - name: Set up from a packed copy, the way npx does it
+        run: |
+          file=$(npm pack --silent)
+          npx --yes "./$file" setup
+      - run: test -d ~/.opensubmit/app/node_modules/opensubmit
+      # Claude Code only starts servers in folders a person has trusted, so check the entry here and start the server ourselves.
+      - run: claude mcp list | tee claude.txt && grep "opensubmit:.*cli.js mcp" claude.txt
+      - name: The installed copy answers an AI
+        run: |
+          hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+          (echo "$hello"; sleep 5) | node ~/.opensubmit/app/node_modules/opensubmit/src/cli.js mcp | grep '"name":"opensubmit"'
+      - run: codex mcp list | tee codex.txt && grep "opensubmit.*enabled" codex.txt
+      - run: grep "tool_timeout_sec = 900" ~/.codex/config.toml
+      - name: The short command (Mac and Linux)
+        if: runner.os != 'Windows'
+        run: ~/.opensubmit/opensubmit log
+      - name: The short command (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ~/.opensubmit/opensubmit log

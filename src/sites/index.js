@@ -15,7 +15,7 @@ const SITES = [greenhouse, lever, ashby, smartrecruiters, workable, icims];
 //   osLabel, osRequired, osSection, osValue   what scanPage should use instead of its own reading
 //   osKind   'list' (opens on click, filters as you type), 'yesno' (a pair of buttons), 'file' (an upload whose box is gone)
 //   osGroup  on the box around radios or checkboxes      osSkip  not a question
-//   osClosed on <html>: the job is closed
+//   osClosed on <html>: the job is closed      osLogin on <html>: this step is the person's (an email to look up, an account)
 function shared() {
   const text = (el) => (el?.innerText || '').replace(/\s+/g, ' ').trim();
   const shown = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 4 && r.height > 4 && s.visibility !== 'hidden' && s.display !== 'none'; };
@@ -30,20 +30,35 @@ function shared() {
     const picked = [...c.querySelectorAll('.select__single-value, .select__multi-value__label')].map(text).filter(Boolean);
     note(input, shown(c) ? { osKind: 'list', osValue: picked.join('; '), osSkip: false } : { osSkip: 1 });
   });
+  // The same kind of list on other sites, where the class names differ. The box around the tiny input is what a person sees.
+  document.querySelectorAll('input[role="combobox"]').forEach((input) => {
+    if (input.closest('.select__control') || input.getBoundingClientRect().width > 20) return;
+    let c = input.parentElement;
+    while (c && c !== document.body && (c.getBoundingClientRect().height < 24 || c.getBoundingClientRect().width < 100)) c = c.parentElement;
+    if (!c || c === document.body || !shown(c) || c.querySelectorAll('input:not([type="hidden"]):not([aria-hidden="true"])').length > 1) return;
+    const words = [...c.querySelectorAll('*')].filter((e) => !e.children.length && !e.closest('button, svg, [aria-live]') && !/placeholder/i.test(e.className) && !e.matches('input')).map(text).filter(Boolean);
+    if (!words.length && !/control|select|combo/i.test(c.className)) return;
+    c.setAttribute('data-os-box', '1');
+    note(input, { osKind: 'list', osValue: words.join('; ') });
+  });
   // The invisible twin that react-select keeps so the browser can check "required".
   document.querySelectorAll('input[aria-hidden="true"][tabindex="-1"]').forEach((i) => { if (i.type !== 'file') note(i, { osSkip: 1 }); });
 
   return { text, shown, note, fileName, star };
 }
 // Playwright runs this text in the page, so each site's function arrives whole.
-export const adaptPage = `(() => { delete document.documentElement.dataset.osClosed; const t = (${shared})(); ${SITES.map((s) => `(${s.adapt})(t);`).join('\n')} })()`;
+export const adaptPage = `(() => { delete document.documentElement.dataset.osClosed; delete document.documentElement.dataset.osLogin; const t = (${shared})(); ${SITES.map((s) => `(${s.adapt})(t);`).join('\n')} })()`;
 
 // Some companies show the Greenhouse or Ashby form inside their own page. Returns its address.
 export function embeddedForm() {
   const f = [...document.querySelectorAll('iframe')].map((i) => i.src).find((s) => {
     try { const u = new URL(s); return u.protocol === 'https:' && ((/(^|\.)greenhouse\.io$/.test(u.hostname) && /\/embed\/job_app/.test(u.pathname)) || (u.hostname === 'jobs.ashbyhq.com' && u.pathname.length > 1)); } catch { return false; }
   });
-  return f || null;
+  if (f) return f;
+  // iCIMS wraps every page of a portal, and the frame holds the same page with in_iframe=1.
+  const i = document.querySelector('iframe#icims_content_iframe');
+  try { const u = new URL(i.src); if (u.origin === location.origin || (u.protocol === 'https:' && /\.icims\.com$/.test(u.hostname))) return u.href; } catch { /* no frame, or no address yet */ }
+  return null;
 }
 
 // Every choice showing in an open list, each tagged so it can be clicked.
@@ -65,13 +80,14 @@ const region = (s) => STATES.find(([full, ab]) => norm(s) === full || norm(s) ==
 const country = (s) => { const n = norm(String(s).replace(/\(?\+\d[\d -]*\)?\s*$/, '')); return /^(usa?|united states( of america)?)$/.test(n) ? 'united states' : n; };
 
 export const isLocation = (label) => /^(current |your )?location( \(city\))?$/i.test(label);
+const isPlace = (label) => isLocation(label) || /^city$/i.test(label);
 const isCountry = (label) => /^country( code)?$/i.test(label);
 export const locationOf = (p) => [p.city, p.state].filter(Boolean).join(', ');
 
 // The same place or country written another way ("PA" and "Pennsylvania") is a match. A different one never is.
 export function pickPlace(label, want, options) {
   let hits = [];
-  if (isLocation(label)) {
+  if (isPlace(label)) {
     const w = String(want).split(',').map((x) => x.trim()).filter(Boolean);
     if (w.length < 2) return null; // a city name alone is not enough to know which one
     hits = options.filter((o) => { const g = o.split(',').map((x) => x.trim()); return norm(g[0]) === norm(w[0]) && region(g[1] || '') === region(w[1]) && (!w[2] || !g[2] || country(g[2]) === country(w[2])); });
@@ -96,15 +112,18 @@ export async function fillList(h, f, value, pick) {
   for (const want of all.map(String)) {
     const choose = (options) => pick(want, options) || pickPlace(f.label, want, options);
     await h.scan({ mark: f.id });
-    const input = h.at('field');
-    const box = (await input.evaluateHandle((el) => el.closest('.select__control') || el)).asElement();
+    let input = h.at('field');
+    const box = (await input.evaluateHandle((el) => el.closest('.select__control, [data-os-box]') || el)).asElement();
     await box.scrollIntoViewIfNeeded(); await box.click();
     await h.page.waitForTimeout(250);
     let options = await h.page.evaluate(listChoices);
     let o = choose(options);
-    if (!o) {
+    // iCIMS: what was clicked is a link, and the box to type in is inside the open list.
+    if (!o && !(await input.evaluate((el) => el.matches('input, textarea')))) input = h.page.locator('.dropdown-search:visible').first();
+    const typing = (await input.count()) > 0 && (await input.isEditable().catch(() => false)); // some lists cannot be typed in
+    if (!o && typing) {
       const before = options.join('|');
-      const typed = isLocation(f.label) ? want.split(',')[0] : want;
+      const typed = isPlace(f.label) ? want.split(',')[0] : want;
       await input.fill(''); await input.pressSequentially(typed, { delay: 25 });
       for (let i = 0, last = null; i < 25 && !o; i++) {
         await h.page.waitForTimeout(200);
@@ -117,7 +136,7 @@ export async function fillList(h, f, value, pick) {
       }
     }
     if (!o) {
-      await input.fill('').catch(() => {}); await h.closeLists();
+      if (typing) await input.fill('').catch(() => {}); await h.closeLists();
       return { ok: false, why: options.length ? 'not one of the options' : 'the list had nothing for this', options: options.slice(0, 20) };
     }
     // The list may redraw between reading and clicking, so find the same choice again rather than wait.

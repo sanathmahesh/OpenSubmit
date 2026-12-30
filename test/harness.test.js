@@ -60,7 +60,7 @@ test('a whole application, start to finish', async (t) => {
     assert.equal(q['Education 2 / Field of Study'], undefined);
     assert.equal(q['Certifications / Certification'], undefined);
     assert.equal(q['Work Experience 3 / Company'], 'CMU'); assert.equal(q['Work Experience 1 / From'], '06/2026'); assert.equal(q['Education 2 / From'], '2019');
-    assert.match(q['Resume/CV'] || '', /resume\.pdf/);
+    assert.match(q['Resume/CV / Upload a file (5MB max)'] || '', /resume\.pdf/);
     v = await h.next(); assert.equal(v.page, 'Application Questions');
   });
 

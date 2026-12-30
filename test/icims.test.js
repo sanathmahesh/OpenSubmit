@@ -91,3 +91,18 @@ test('the email-first step is never read as a form to fill', async () => {
   assert.equal(await h.page.locator('[name=css_loginName]').inputValue(), '');
   assert.equal(site.submits(), 0);
 });
+
+test('from the framed job page to the email step, which is the person\'s', async () => {
+  const v = await h.open(`${site.url}/jobs/1/job`);
+  assert.equal(v.state, 'login'); assert.equal(v.job, 'Test Engineer'); assert.deepEqual(v.questions, []);
+  await h.page.goto(`${site.url}/jobs/1/profile`); // the person finishes, and lands in a frame again
+  assert.equal((await h.questions()).state, 'form');
+});
+
+test('an unanswered plain list counts as blank, and a missing choice says so', async () => {
+  let v = await h.open(page('questions'));
+  assert.equal(byId(v)['How did you hear about us?'].value, undefined);
+  await h.open(page('profile'));
+  const r = await h.fill({ State: 'Virginia' });
+  assert.match(r.problems[0].why, /not one of the options/); assert.deepEqual(r.problems[0].options, ['West Virginia']);
+});
