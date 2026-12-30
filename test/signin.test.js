@@ -103,7 +103,7 @@ test('a password typed by the person is never read, even with "show password" on
   await h.page.evaluate(() => { document.getElementById('pw').type = 'text'; });
   const v = await h.questions();
   assert.equal(v.state, 'login'); assert.doesNotMatch(JSON.stringify(v), /Typed-By|someone@/);
-  assert.match((await h.fill({ Password: 'x', 'Email Address': 'y' })).problems[0].why, /sign-in page/);
+  assert.match((await h.fill({ Password: 'x', 'Email Address': 'y' })).problems[0].why, /needs the user \(login\)/);
   await h.shot('login.png'); assert.ok(!fs.existsSync(path.join(h.log.dir, 'login.png')));
 });
 test('spots two-step sign-ins, split code boxes and sign-ins in a frame', async () => {
@@ -131,5 +131,4 @@ test('passwords are only ever typed on the Workday site they belong to', () => {
 test('the browser folder is private and Chrome never saves passwords in it', { skip: process.platform === 'win32' }, () => {
   assert.equal(fs.statSync(HOME).mode & 0o777, 0o700); assert.equal(fs.statSync(path.join(HOME, 'browser')).mode & 0o777, 0o700);
   assert.equal(JSON.parse(fs.readFileSync(path.join(HOME, 'browser/Default/Preferences'))).credentials_enable_service, false);
-  assert.throws(() => store.saveProfile({ first_name: 'A', logins: [{ workday_password: 'x' }] }), /can't hold a password/);
 });

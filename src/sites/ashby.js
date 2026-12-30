@@ -15,7 +15,11 @@ export function adapt({ text, shown, note, fileName, star }) {
       yn[0].parentElement.querySelectorAll('input').forEach((i) => note(i, { osSkip: 1 }));
       return;
     }
-    const boxes = [...q.querySelectorAll('input:not([type="hidden"]), textarea, select')];
+    // A phone question can carry its own SMS and WhatsApp consent questions. Each is a separate choice.
+    q.querySelectorAll('[class*="_consentRadioGroupItem_"]').forEach((c) => {
+      note(c, { osGroup: 1, osLabel: `${label}: ${text(c.querySelector('[class*="_consentRadioGroupItemLabel_"]')) || 'consent'}`, osRequired: o.osRequired });
+    });
+    const boxes = [...q.querySelectorAll('input:not([type="hidden"]), textarea, select')].filter((b) => !b.closest('[class*="_consentRadioGroupItem_"]'));
     if (boxes.some((b) => b.type === 'radio') || boxes.filter((b) => b.type === 'checkbox').length > 1) { note(q, { osGroup: 1, ...o }); return; }
     boxes.forEach((b) => {
       if (b.type === 'checkbox') return;

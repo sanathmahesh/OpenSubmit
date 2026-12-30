@@ -71,6 +71,17 @@ Any app that supports MCP can use it. Setup prints the lines to add to the app's
 
 `~/.opensubmit/opensubmit fill "https://the-job-link"` fills in the basics from your profile and leaves the rest to you.
 
+## Let it find the jobs
+
+Tell your AI: "Find jobs for me and apply to the best ones." It asks what you want, then looks through about 65,000 employer job boards (Greenhouse, Lever, Ashby, Workday and 27 other systems) and 22 open job feeds. In a terminal, use `search`, `find`, `jobs` and `batch`.
+
+- The first full search takes hours. It carries on where it stopped, and reads each board at most once a day.
+- Every job gets a score from 0 to 100. Batches take jobs at 70 or above, 10 a day at most. Change both with `search --match_threshold 80 --daily_cap 5`.
+- It always lists the sources that failed or that it can't read, so you know what's missing.
+- LinkedIn limits accounts that use tools like this, so OpenSubmit never opens it. Turn on LinkedIn job alerts and paste the emails, or save one and run `add <file>`. If the employer has its own board, OpenSubmit applies there.
+
+The job readers and the employer list come from [career-ops](https://github.com/career-ops-hq/career-ops) (MIT and CC BY 4.0). Details are in `src/vendor/career-ops/README.md`.
+
 ## What it won't do
 
 - **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
@@ -123,11 +134,13 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | --- | --- |
 | Filling a whole practice form that copies Workday's quirks | Yes, by automatic tests |
 | Stopping before Submit when something is off | Yes, on the practice form |
+| Greenhouse, Lever and Ashby forms | Yes, two real jobs on each, filled with made-up details up to Submit. Never sent, and their CAPTCHAs are untested |
 | Reading PDF and Word resumes | Yes, on a made-up resume |
 | Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made a few mistakes, and the checks caught some of them, so read it before you save |
 | A whole application through Claude Code, Codex or a local model | Not yet |
 | Sending a real application | Not yet |
-| Windows | Not yet |
+| Installing on Windows, and filling the practice form there | Yes, by automatic tests. Nobody has used it on their own Windows computer yet |
+| Mac | Automatic tests are still waiting to run |
 
 ## Help out
 

@@ -1,6 +1,6 @@
 // Spots sign-in, sign-up and code pages. It looks at labels and never reads what is typed in a box.
 // While one of these is showing, the normal page reader does not run at all, so a password can't reach the AI or the log.
-export const SECRET = /passw(or)?d|pass ?code|pass ?phrase|one.?time (pass)?code|verification code|security code|\botp\b|\bpin code\b/i;
+export const SECRET = /pass ?(word|code|phrase|wd)|\bpwd\b|\botp\b|one.?time.?(pin|code)|(verification|authentication|security|access|2fa|mfa|digit) ?code|^(enter |your )*pin$/i;
 
 // Runs inside the page, so it must stay self-contained.
 function look(secretSource) {

@@ -18,12 +18,21 @@ opensubmit apply <job link>   apply with a model on this computer (Ollama, LM St
                               --model <name>  --url <http://localhost:11434/v1>
 opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
+opensubmit answers            your saved visa, salary and personal answers
 opensubmit log                what you applied to, and what looks off
 opensubmit auto-login on      make Workday accounts and sign in by itself
 opensubmit accounts           which accounts it has (save, show or forget one with its job link)
 opensubmit sign-out           delete the saved Chrome logins
 opensubmit auto-submit on     let it press Submit when everything checks out
-opensubmit update             get the newest version`;
+opensubmit update             get the newest version
+
+Finding jobs:
+opensubmit search             show or change what you're looking for
+opensubmit find               look through every job board (--minutes 20 to stop early)
+opensubmit jobs               the best matches so far (--limit 50)
+opensubmit add <file>         add jobs from a saved LinkedIn alert email or a list of links
+opensubmit batch              what was applied to, and what is waiting for you
+opensubmit batch run          apply to the best matches with a model on this computer`;
 
 const run = async () => {
   if (cmd === 'mcp') {
@@ -66,6 +75,11 @@ const run = async () => {
     if (r.not_in_resume.length) say(`\nNot found in your resume, so check these:\n- ${r.not_in_resume.join('\n- ')}`);
     return;
   }
+  if (cmd === 'answers') {
+    if (!process.stdin.isTTY) { process.exitCode = 1; return say('Only you can answer these. Run this yourself in a terminal.'); }
+    const { askStanding } = await import('./setup.js');
+    return say(await person((ask) => askStanding(say, ask)) ? '\nSaved.' : 'This version cannot save these yet. Run "opensubmit update".');
+  }
   if (cmd === 'fill' && arg) {
     await useChrome();
     const h = new (await import('./harness.js')).Harness();
@@ -77,6 +91,13 @@ const run = async () => {
     await useChrome();
     const { applyLocally } = await import('./local.js');
     return person((ask) => applyLocally(arg, { say, ask, model: option('model'), url: option('url') }));
+  }
+  if (['search', 'find', 'jobs', 'add', 'batch'].includes(cmd)) {
+    const { jobsCli } = await import('./jobs/cli.js');
+    if (cmd !== 'batch' || args[0] !== 'run') return jobsCli(cmd, args, say);
+    if (!process.stdin.isTTY) throw new Error('"batch run" asks you questions, so run it yourself in a terminal.');
+    await useChrome();
+    return person((ask) => jobsCli(cmd, args, say, ask));
   }
   say(HELP);
 };

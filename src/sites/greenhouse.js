@@ -1,13 +1,23 @@
 // Greenhouse: job-boards.greenhouse.io, and forms shown inside a company's own page.
 // Runs INSIDE the page before every scan. Only leaves notes on boxes; must stay self-contained.
 export function adapt({ text, shown, note, fileName, star }) {
+  // The phone country shows only a flag and "+1" once picked, and the US shares +1 with Canada and others.
+  document.querySelectorAll('.select__control .iti__flag').forEach((flag) => {
+    const code = [...flag.classList].map((c) => c.match(/^iti__([a-z]{2})$/)?.[1]).find(Boolean);
+    const input = flag.closest('.select__control').querySelector('input[data-os-kind]');
+    if (!code || !input || !flag.closest('.select__single-value')) return;
+    const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(code.toUpperCase());
+    note(input, { osValue: `${name} ${text(flag.parentElement)}` });
+  });
+  document.querySelectorAll('.helper-text--error').forEach((e) => note(e, { osError: 1 }));
   // Greenhouse: uploads are all called "Attach", and the box disappears once a file is in.
   document.querySelectorAll('.file-upload').forEach((g) => {
     const label = text(document.getElementById(g.getAttribute('aria-labelledby')) || g.querySelector('.upload-label, .label'));
     const input = g.querySelector('input[type="file"]');
     if (!label || !shown(g)) return;
     const o = { osLabel: label, osRequired: (star.test(label) || g.getAttribute('aria-required') === 'true') && 1 };
-    if (input) { note(g, { osKind: false }); note(input, o); } else note(g, { ...o, osKind: 'file', osValue: fileName(g) });
+    if (input) { note(g, { osKind: false }); note(input, { ...o, osValue: '' }); } // still here means the upload has not worked, whatever the box itself says
+    else note(g, { ...o, osKind: 'file', osValue: fileName(g) });
   });
   // Greenhouse: school and job rows are only numbered in their ids.
   document.querySelectorAll('input[id], select[id]').forEach((i) => {

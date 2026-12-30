@@ -19,12 +19,17 @@ export const PROFILE_EXAMPLE = {
   work: [{ title: '', company: '', location: '', from: 'MM/YYYY', to: 'MM/YYYY', current: false, description: '' }],
   education: [{ school: '', degree: '', field: '', gpa: '', from: 'YYYY', to: 'YYYY' }],
 };
-export const loadProfile = () => readJson('profile.json', null);
-const secretKey = (v) => v && typeof v === 'object' && Object.entries(v).some(([k, x]) => SECRET.test(k.replace(/_/g, ' ')) || secretKey(x));
-export const saveProfile = (p) => {
-  if (secretKey(p)) throw new Error('The profile can\'t hold a password or code. Leave it out.');
-  writeJson(file('profile.json'), p);
+// Passwords and one-time codes are never listed as a question or kept in the profile.
+export const isSecret = (f) => ['text', 'search'].includes(f.type) && f.label.length < 80 && SECRET.test(f.label);
+// Takes passwords and personal facts (gender, race, date of birth ...) out of a profile, at any depth.
+const strip = (v) => {
+  if (Array.isArray(v)) return v.map(strip);
+  if (!v || typeof v !== 'object') return v;
+  const name = (k) => k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !SECRET.test(name(k)) && !isPersonal(name(k))).map(([k, x]) => [k, strip(x)]));
 };
+export const loadProfile = () => strip(readJson('profile.json', null));
+export const saveProfile = (p) => writeJson(file('profile.json'), strip(p));
 // Which company accounts exist. Passwords are never in here: they are in the computer's keychain.
 export const loadAccounts = () => readJson('accounts.json', {});
 export const saveAccounts = (a) => writeJson(file('accounts.json'), a);
@@ -36,7 +41,7 @@ export const saveConfig = (c) => writeJson(file('config.json'), { ...loadConfig(
 // Sensitive questions are never remembered.
 export const savedAnswer = (f) => (needsPerson(f) ? undefined : readJson('answers.json', {})[norm(f.label)]);
 export const rememberAnswer = (f, value) => {
-  if (SECRET.test(f.label) || needsPerson(f) || value === '' || value == null) return;
+  if (needsPerson(f) || isSecret(f) || value === '' || value == null) return;
   const a = readJson('answers.json', {});
   a[norm(f.label)] = value;
   writeJson(file('answers.json'), a);
@@ -70,12 +75,14 @@ export class AppLog {
   event(what, detail) { this.rec.events.push({ at: new Date().toISOString(), what, ...(detail ? { detail } : {}) }); this.save(); }
   page(step, fields, who) {
     const old = Object.fromEntries((this.rec.pages[step || 'form'] || []).map((x) => [x.question, x]));
-    this.rec.pages[step || 'form'] = fields.map((f) => ({
+    this.rec.pages[step || 'form'] = fields.map((f) => (
+      // For a tick box like "I have a disability", even ticked or not is the answer.
+      f.type === 'checkbox' && isPersonal(f) && (f.value || !f.required) ? { question: f.id, answer: '[personal, not saved]', answered_by: 'not saved' } : {
       question: f.id,
       answer: isPersonal(f) && f.value ? '[answered, not saved]' : f.value,
       answered_by: f.value ? who[f.id] || (old[f.id]?.answer === f.value && old[f.id].answered_by) || 'you, or already on the page' : 'left blank',
       ...(f.required ? { required: true } : {}),
-    }));
+      }));
     this.save();
   }
   status(s) { this.rec.status = s; this.rec[`${s}_at`] = new Date().toISOString(); this.save(); }
