@@ -15,6 +15,7 @@ These matter most:
 Everything is in the `.opensubmit` folder in the person's home folder. It is not encrypted, so anyone who can read that person's files can read it.
 
 - `profile.json`, `answers.json` and `config.json`: contact details, work history, ordinary answers and settings
+- `standing.json`: the visa, salary, gender, race, disability and veteran answers the person chose to save, readable only by their own account
 - `applications/`: questions, answers and pictures of each application. Answers about gender, race, disability and veteran status are left out
 - `browser/`: a Chrome profile, which includes sign-ins for job sites
 
