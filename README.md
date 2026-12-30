@@ -87,7 +87,7 @@ Tell your AI: "Find jobs for me and apply to the best ones." It asks what you wa
 - The first full search takes hours. It carries on where it stopped, and reads each board at most once a day.
 - Every job gets a score from 0 to 100. Batches take jobs at 70 or above, 10 a day at most. Change both with `search --match_threshold 80 --daily_cap 5`.
 - It always lists the sources that failed or that it can't read, so you know what's missing.
-- LinkedIn limits accounts that use tools like this, so OpenSubmit never opens it. Turn on LinkedIn job alerts and paste the emails, or save one and run `add <file>`. If the employer has its own board, OpenSubmit applies there.
+- LinkedIn limits accounts that use tools like this, so OpenSubmit never opens it. It works out which LinkedIn job alerts fit your search and gives you a link to turn on each one. Then save each alert email as a file (in Gmail: the three dots, then Download message) and give it to your AI or run `add <file>`. Pasting works too, but it can lose the links. Alerts only cover what LinkedIn matches and emails, not every job. If the employer has its own board, OpenSubmit applies there.
 
 The job readers and the employer list come from [career-ops](https://github.com/career-ops-hq/career-ops) (MIT and CC BY 4.0). Details are in `src/vendor/career-ops/README.md`.
 

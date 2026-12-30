@@ -10,9 +10,10 @@ beforeEach(() => { process.env.OPENSUBMIT_HOME = path.join(root, String(n++)); }
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { saveSearch } = await import('../src/jobs/search.js');
 const { placeFit, ruleOut, score, titleFit, yearsAsked, yearsWorked } = await import('../src/jobs/match.js');
-const { addFromText, coverage, mergeJobs, ranked, startSearch } = await import('../src/jobs/find.js');
+const { addFromFile, addFromText, coverage, mergeJobs, ranked, startSearch } = await import('../src/jobs/find.js');
 const { boards, jobsFromText, neverOpen, readPosting } = await import('../src/jobs/sources.js');
 const { batchReport, finishJob, nextJob } = await import('../src/jobs/batch.js');
+const { linkedinAlerts, planAlerts, wordings } = await import('../src/jobs/alerts.js');
 const { addJobTools } = await import('../src/jobs/tools.js');
 const { AppLog, saveConfig } = await import('../src/store.js');
 
@@ -150,7 +151,7 @@ test('the page is read before a job is handed out, and it can lose its place', a
 test('nothing here can submit or switch auto-submit on', async () => {
   saveConfig({ auto_submit: false }); const names = [];
   addJobTools((name) => names.push(name));
-  assert.deepEqual(names, ['save_search', 'find_jobs', 'get_jobs', 'add_jobs', 'next_job', 'finish_job']);
+  assert.deepEqual(names, ['save_search', 'find_jobs', 'get_jobs', 'linkedin_alerts', 'add_jobs', 'next_job', 'finish_job']);
   const code = fs.readdirSync(new URL('../src/jobs', import.meta.url)).map((f) => fs.readFileSync(new URL(`../src/jobs/${f}`, import.meta.url), 'utf8')).join('\n');
   assert.doesNotMatch(code, /saveConfig|\.submit\(/);
 });
@@ -167,4 +168,45 @@ test('being offline does not use up the day: the search stops early and those bo
   saveSearch(want); let reads = 0;
   const c = await run(Array.from({ length: 60 }, (_, i) => board(`b${i}`)), async () => { reads++; throw new TypeError('fetch failed'); });
   assert.ok(reads < 20); assert.match(c.sources[0].why, /could not connect/); assert.match(c.sources[0].stopped, /could not be reached/);
+});
+
+test('LinkedIn alerts: own titles first, then wordings the ranking accepts too', () => {
+  assert.deepEqual(wordings('Software Engineer'), ['software developer']);
+  assert.deepEqual(wordings('Civil Engineer'), []); // nobody advertises for a civil developer
+  const { alerts, left_out } = planAlerts(saveSearch(want).search);
+  assert.deepEqual(alerts.map((a) => `${a.keywords}/${a.place}/${a.remote}`), ['Software Engineer/Pittsburgh, PA/false', 'Software Engineer/New York/false', 'Software Engineer/United States/true', 'software developer/Pittsburgh, PA/false', 'software developer/New York/false', 'software developer/United States/true']);
+  assert.deepEqual(left_out, []);
+  for (const a of alerts) assert.ok(titleFit(a.keywords, want.titles));
+  assert.deepEqual(planAlerts(saveSearch({ remote: 'only' }).search).alerts.map((a) => a.remote), [true, true]);
+  assert.deepEqual(planAlerts(saveSearch({ remote: 'no', places: [] }).search).alerts.map((a) => a.place), ['United States', 'United States']);
+});
+
+test('LinkedIn alerts: stays under the limit, says what was left out, and remembers what is on', () => {
+  saveSearch({ ...want, titles: ['Software Engineer', 'Data Analyst', 'Data Engineer', 'Product Manager'] });
+  let r = linkedinAlerts();
+  assert.equal(r.alerts.length, 10); assert.ok(r.left_out.includes('Product Manager, New York'));
+  const u = new URL(r.alerts[2].link); assert.equal(u.searchParams.get('keywords'), 'Software Engineer'); assert.equal(u.searchParams.get('f_WT'), '2');
+  r = linkedinAlerts({ turned_on: [1, 4] });
+  assert.deepEqual(r.alerts.filter((a) => a.on).map((a) => a.n), [1, 4]);
+  assert.match(coverage([]).not_covered.find((g) => g.source === 'LinkedIn').why, /2 of 10 suggested alerts are on/);
+  assert.throws(() => linkedinAlerts({ turned_on: [40] }), /no alert number 40/);
+  saveSearch({ titles: ['Software Engineer'] });
+  assert.deepEqual(linkedinAlerts().no_longer_needed, ['Data Analyst, Pittsburgh, PA']);
+  assert.equal(linkedinAlerts({ turned_off: [1] }).alerts[0].on, false);
+});
+
+test('an alert email that lost its links still finds the jobs on the employer\'s own board', async () => {
+  saveSearch(want);
+  const copied = 'Your job alert for Software Engineer\n\nSoftware Engineer\nAcme · New York, NY (Hybrid)\n3 school alumni\n\nSoftware Engineer\nHidden Co · New York, NY (On-site)\nEasy Apply\n\nLinkedIn Ireland · Dublin';
+  const r = await addFromText(copied, { look: (c) => (c === 'Acme' ? [board('acme')] : []), reader: async () => ({ jobs: [job({ board: 'acme' })] }), opener: none });
+  assert.equal(r.added, 1); assert.match(r.jobs[0].url, /greenhouse/);
+  assert.deepEqual(r.no_link, ['Software Engineer, Hidden Co (New York, NY)']);
+  assert.equal(r.jobs[0].does_not_fit, undefined);
+});
+
+test('a saved alert file is read, and other files are not', async () => {
+  saveSearch({ titles: ['Data Wizard'] });
+  const file = path.join(root, 'alert.eml'); fs.writeFileSync(file, ALERT.replace('Acme', 'Nowhere Ltd Zq').replace('Hidden Co', 'Nowhere Too Zq'));
+  assert.equal((await addFromFile(file)).added, 2);
+  await assert.rejects(addFromFile('/etc/passwd'), /Save the email/);
 });
