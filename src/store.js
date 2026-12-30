@@ -5,6 +5,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { SECRET } from './signin.js';
 import { isPersonal, needsPerson, norm } from './rules.js';
+import { isJobSite } from './safety.js';
 
 export const home = () => process.env.OPENSUBMIT_HOME || path.join(os.homedir(), '.opensubmit');
 const file = (n) => path.join(home(), n);
@@ -60,7 +61,10 @@ export const jobKey = (url) => {
   const gh = u.host.endsWith('greenhouse.io') && p.match(/^\/([^/]+)\/jobs\/(\d+)/);
   if (gh) return `greenhouse.io/${gh[1]}/jobs/${gh[2]}`; // the old and new Greenhouse addresses are the same job
   const id = u.searchParams.get('gh_jid') || (/\/embed\/job_app/.test(u.pathname) && u.searchParams.get('token'));
-  return u.host + p + (id ? `?${id}` : '');
+  if (id || isJobSite(u.hostname)) return u.host + p + (id ? `?${id}` : '');
+  // On any other site the job may only be named in the rest of the link, so keep that, without the "where did you come from" parts.
+  const rest = [...u.searchParams].filter(([k]) => !/^(utm_.*|gh_src|source|src|ref|referr?er|fbclid|gclid|lang|locale|token)$/i.test(k)).map(([k, v]) => `${k}=${v}`).sort().join('&');
+  return u.host + p + (rest ? `?${rest}` : '') + (/^#!?\//.test(u.hash) ? u.hash : '');
 };
 
 export class AppLog {
@@ -73,6 +77,8 @@ export class AppLog {
     };
     this.save();
   }
+  // The same job under another address, such as the Workday page behind a company's own.
+  alsoAt(url) { const k = jobKey(url); if (k !== this.rec.key && !(this.rec.also ||= []).includes(k)) { this.rec.also.push(k); this.save(); } }
   save() { writeJson(path.join(this.dir, 'application.json'), this.rec); }
   event(what, detail) { this.rec.events.push({ at: new Date().toISOString(), what, ...(detail ? { detail } : {}) }); this.save(); }
   page(step, fields, who) {
@@ -96,9 +102,10 @@ export const listApplications = () => {
   if (!fs.existsSync(d)) return [];
   return fs.readdirSync(d).sort().reverse().map((n) => ({ dir: path.join(d, n), ...readJsonAt(path.join(d, n, 'application.json')) })).filter((r) => r.key);
 };
+const sameJob = (r, url) => r.key === jobKey(url) || (r.also || []).includes(jobKey(url));
 // Submit was pressed but no confirmation was seen. Never press it again without the person looking.
-export const maybeSubmitted = (url) => listApplications().find((r) => r.key === jobKey(url) && r.status === 'unclear');
-export const alreadySubmitted = (url) => listApplications().find((r) => r.key === jobKey(url) && r.status === 'submitted');
+export const maybeSubmitted = (url) => listApplications().find((r) => sameJob(r, url) && r.status === 'unclear');
+export const alreadySubmitted = (url) => listApplications().find((r) => sameJob(r, url) && r.status === 'submitted');
 
 // Looks for things worth a second look across every application.
 export const checkLog = () => {

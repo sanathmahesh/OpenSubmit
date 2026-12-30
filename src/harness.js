@@ -7,7 +7,7 @@ import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation
 import { standingAnswer, standingConsent } from './standing.js';
 import { documentFor, keepPosting, readPosting, wrongDocument } from './tailor/documents.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
-import { checkLink, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
+import { checkLink, isJobSite, neverOpen, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
 import { findSignIn } from './signin.js';
 import { Accounts } from './accounts.js';
 import { isSecret, loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
@@ -43,9 +43,13 @@ const sameText = (page, want) => {
 };
 // Some sites show the file name in capitals.
 const sameFile = (page, file) => page.toLowerCase().includes(path.basename(String(file)).toLowerCase());
+// Ways to say "take me to the form". Never "apply with ..." or "easy apply", which can send something straight away.
+export const APPLY = "^(apply|apply (now|here|online|today)|apply (for|to) (this |the )?(job|position|role|opening|vacancy|opportunity)( now)?|apply on (the )?(company|employer)('s)?( web)? ?site|start (my |your |an |the )?application|begin application|i.?m interested)$";
+// Ways to say "next page". Anything that also talks about sending is left alone.
+export const NEXT = '^(?!.*(\\bsubm|\\bsend|\\bfinish|\\bfinali|\\bcomplet|\\bconfirm|\\bplace|\\bapply|\\bpay))(next|continue|proceed|save (and|&) (next|continue|proceed)|(next|continue to|proceed to|go to)( the)?( next)? (step|page|section)|continue to [\\w ]{3,40}|next: [\\w ]{3,40})( ?[>\u2192\u203a\u00bb]+)?$';
 const SUBMIT = /^submit( application)?$/i;
 // Any wording that sends the application. Seeing one means this is the last page.
-const FINAL = /^(\w+ (and|&) )?(submit|send|finish|complete)( (and|&) \w+)?( (my|your|the|this))?( job)?( application)?( now)?$|^\w+ (and|&) apply$/i;
+export const FINAL = /^(\w+ (and|&) )?(submit|send|finish|complete)( (and|&) \w+)?( (my|your|the|this))?( job)?( application)?( now)?$|^\w+ (and|&) apply$/i;
 const BLOCKED = /^just a moment|^access denied|attention required.*cloudflare|verify (that )?you( are|'re) (a )?human|are you a robot|pardon our interruption|unusual traffic/i;
 const stuck = (s) => s.kind === 'captcha' || s.kind === 'login';
 // Lists about these can hold a word like "Gender Studies" and still be ordinary questions.
@@ -81,7 +85,7 @@ const guardOn = (final) => {
 };
 const guardOff = () => { for (const t of ['click', 'submit']) window.removeEventListener(t, window.__opensubmitGuard, true); };
 // Is this button, whatever it says, really the one that sends the application?
-const sendsIt = (el, { final, next }) => {
+export const sendsIt = (el, { final, next }) => {
   const re = new RegExp(final, 'i'); const at = (n) => el.getAttribute(n) || '';
   if ([el.innerText, at('aria-label'), at('title'), at('value')].some((x) => re.test((x || '').trim()))) return true;
   if (/submit.?app|final|finish/i.test(['id', 'name', 'formaction', 'data-automation-id', 'data-testid'].map(at).join(' '))) return true;
@@ -94,10 +98,12 @@ const sendsIt = (el, { final, next }) => {
   return /\b(click|press|select|hit)(ing)?\b[^.]{0,20}\b(next|continue)\b(?![^.]*review)[^.]{0,40}\b(submit|send)/i.test(document.body.innerText);
 };
 
+const LOOK = 'OpenSubmit does not know this page, so find the way yourself: call look_at_page, then page_action to click towards the application form. If you get stuck, ask the user to look at the Chrome window.';
+
 export class Harness {
   constructor({ vault } = {}) { this.accounts = new Accounts(vault); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.reset(); }
   // lists: choices seen in an opened list that made the question the person's. started: something was already filled.
-  reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; }
+  reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.popup = null; }
 
   async browser() {
     if (this.page && !this.page.isClosed()) return this.page;
@@ -105,6 +111,7 @@ export class Harness {
     if (process.env.OPENSUBMIT_CHROME) opts.executablePath = process.env.OPENSUBMIT_CHROME; else opts.channel = 'chrome';
     this.ctx = await chromium.launchPersistentContext(lockBrowserFolder(), opts);
     this.page = this.ctx.pages()[0] || (await this.ctx.newPage());
+    this.ctx.on('page', async (p) => { if ((await p.opener().catch(() => null)) === this.page) this.popup = p; });
     return this.page;
   }
   async close() { await this.ctx?.close(); this.ctx = this.page = null; }
@@ -116,8 +123,8 @@ export class Harness {
       return { url: this.page.url(), title: g.title, heading: g.heading, step: '', kind: g.over || 'login', signin: g, fields: [], buttons: [], errors: [] };
     }
     await this.page.evaluate(adaptPage);
-    if (arg.mark !== undefined || arg.markButton) this.token = (this.token || 0) + 1;
-    const s = await this.page.evaluate(scanPage, { ...arg, token: this.token });
+    if (arg.mark !== undefined || arg.markButton || arg.things) this.token = (this.token || 0) + 1;
+    const s = await this.page.evaluate(scanPage, { ...arg, apply: APPLY, token: this.token });
     if (!s) return s;
     if (BLOCKED.test(s.title) || BLOCKED.test(s.heading)) s.kind = 'captcha';
     // A password or code box that looks like a plain text box is never listed.
@@ -146,10 +153,39 @@ export class Harness {
     try { return await run(); } finally { await this.page.evaluate(guardOff).catch(() => {}); }
   }
   at(name) { return this.page.locator(`[data-opensubmit="${this.token}-${name}"]`).first(); }
+  // Some Apply links open a new tab. Until something has been filled in, move over to it.
+  async follow() {
+    const p = this.popup; this.popup = null;
+    if (!p || this.started || p.isClosed()) return;
+    await p.waitForURL((u) => u.href !== 'about:blank', { timeout: 5000, waitUntil: 'commit' }).catch(() => {});
+    await p.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {});
+    this.page = p;
+  }
+  // Did a click lead somewhere it shouldn't, or to a job that was already sent? Then close that page and say so.
+  async wrongPlace() {
+    const at = this.page.url();
+    if (at === 'about:blank') return null;
+    const ok = checkLink(at);
+    const why = !ok.url ? ok.why : neverOpen(at) ? 'OpenSubmit does not use that site, because it limits accounts that use tools like this' : '';
+    if (why) { await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The page led somewhere OpenSubmit won't go, so it was closed: ${why}. Tell the user.`, questions: [] }; }
+    if (this.started || !isJobSite(new URL(at).hostname)) return null;
+    const url = cleanUrl(at); const done = alreadySubmitted(url) || maybeSubmitted(url);
+    if (done && done.dir !== this.log?.dir) return { state: done.status === 'submitted' ? 'already_applied' : 'maybe_applied', message: `This leads to a job that was ${done.status === 'submitted' ? 'already submitted' : 'maybe submitted before'}. Stop and tell the user. The record is in ${done.dir}`, questions: [] };
+    this.landedOn = url; this.log?.alsoAt(url);
+    return null;
+  }
   async settle(before) {
+    let last = ''; let calm = 0;
     for (let i = 0; i < 120; i++) { // real Workday pages can take a while
       await this.page.waitForTimeout(250);
+      if (this.popup) await this.follow();
       const s = await this.scan().catch(() => null);
+      // On a site it doesn't know, a page that has stopped changing is all there is going to be.
+      if (s && !isJobSite(new URL(s.url).hostname)) {
+        const now = JSON.stringify([s.url, s.kind, s.buttons.length, s.fields.length]);
+        calm = now === last && !s.loading ? calm + 1 : 0; last = now;
+        if (calm >= (before ? 48 : 12)) return s; // after a click, a slow site gets 12 seconds to answer
+      }
       if (s && s.kind !== 'unknown' && (!before || s.kind !== before.kind || s.step !== before.step || s.url !== before.url || s.errors.length)) return this.still();
     }
     return this.scan();
@@ -191,12 +227,15 @@ export class Harness {
     const landed = checkLink(this.page.url());
     if (!landed.url) { await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The link led somewhere else, so it was closed: ${landed.why}. Tell the user.`, questions: [] }; }
     let s = await this.settle();
+    this.landedOn = null;
     const inner = await this.page.evaluate(embeddedForm);
     if (inner && checkLink(inner).url && s.kind !== 'closed') { await this.page.goto(inner, { waitUntil: 'load' }); s = await this.settle(); }
     this.job = s.heading || s.title;
     const posting = await readPosting(this.page);
     s = await this.reach(s);
-    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); keepPosting(this.log, posting); }
+    const bad = await this.wrongPlace();
+    if (bad) return bad;
+    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); keepPosting(this.log, posting); if (this.landedOn) this.log.alsoAt(this.landedOn); }
     return this.view(s);
   }
   // From the job page to the form. Also used after the person signs in, because some sites send them back to the start.
@@ -226,7 +265,7 @@ export class Harness {
   }
   async reachForm(s) {
     if (s.kind === 'job' && this.started) return s; // an Apply button after the form may be the one that sends it
-    if (s.kind === 'job') { await this.press('^(apply|apply now|apply for this job)$'); s = await this.settle(s); }
+    if (s.kind === 'job') { await this.press(APPLY); s = await this.settle(s); }
     if (s.kind === 'apply_choice') { await this.press('^apply manually$'); s = await this.settle(s); }
     return s;
   }
@@ -252,10 +291,10 @@ export class Harness {
       closed: 'This job is closed. Tell the user and stop.',
       already_applied: 'The site says the user already applied for this job. Tell them and stop.',
       captcha: 'There is a CAPTCHA. Ask the user to do it in the open Chrome window, then call get_questions again.',
-      job: 'Only an Apply button is left. Ask the user to look at the Chrome window and press it themselves.',
+      job: this.started ? 'Only an Apply button is left. Ask the user to look at the Chrome window and press it themselves.' : LOOK,
       review: 'Last page. The site shows everything that was filled in. Ask the user to check it in the Chrome window.',
       submitted: 'The application went through.',
-      unknown: 'No form found yet. Ask the user to look at the Chrome window.',
+      unknown: LOOK,
     };
     return {
       state: s.kind, job: this.job, page: s.step || undefined, message: s.kind === 'login' ? this.signInHelp(s) : says[s.kind],
@@ -329,6 +368,8 @@ export class Harness {
       await at('field').selectOption({ index: await at('field').evaluate((el, t) => [...el.options].findIndex((x) => x.text.replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim() === t), o) });
       picked = o;
     } else if (f.type === 'file') {
+      // A web page could talk an AI into uploading something private, so any file but the resume needs the person's word.
+      if (!said && path.resolve(String(value)) !== path.resolve(String(loadProfile()?.resume || ''))) return { ok: false, why: 'only the resume in the profile can be uploaded without asking. For another file, ask the user, then send it with its id in user_said' };
       if (!fs.existsSync(value)) return { ok: false, why: `file not found: ${value}` };
       if (sameFile(f.value, value)) return { ok: true };
       if (f.value) return { ok: false, why: `there is already a file here: ${f.value}` };
@@ -444,7 +485,7 @@ export class Harness {
     const s = await this.scan();
     const out = { filled: [], ask_user: [], problems: [] };
     if (stuck(s)) return { ...out, state: s.kind, message: this.view(s).message, problems: [{ why: `nothing was filled, the page needs the user (${s.kind})` }] };
-    this.started = true;
+    if (Object.keys(answers).length || s.fields.some((f) => f.value)) this.started = true;
     await this.safely(async () => {
       for (const [id, value] of Object.entries(answers)) {
         const f = s.fields.find((x) => x.id === id);
@@ -471,7 +512,10 @@ export class Harness {
     });
     const after = await this.scan();
     for (const [id, w] of Object.entries(this.wanted)) {
-      const f = after.fields.find((x) => x.id === id);
+      // Some sites rename an upload box once it holds a file.
+      const f = after.fields.find((x) => x.id === id) || (w.type === 'file' && after.fields.find((x) => x.type === 'file' && sameFile(x.value, w.value)));
+      // Others take the box away and show the file's name instead.
+      if (!f && w.type === 'file' && !after.errors.length && await this.page.evaluate((n) => document.body.innerText.toLowerCase().includes(n), path.basename(String(w.value)).toLowerCase())) { delete this.trouble[id]; if (id in answers) out.filled.push(id); continue; }
       if (!f) { if (id in answers) { this.trouble[id] = 'gone'; out.problems.push({ id, why: 'the question disappeared after filling, so it could not be checked' }); } continue; }
       const last = shouldSay(w);
       const good = matches(f, w);
@@ -554,13 +598,13 @@ export class Harness {
     const s = await this.scan();
     if (s.kind !== 'form') return this.view(s);
     this.keep(s);
-    if (s.buttons.some((b) => FINAL.test(b.text)) || !(await this.press('^(next|continue|save and continue)$'))) {
+    if (s.buttons.some((b) => FINAL.test(b.text)) || !(await this.press(NEXT))) {
       // Greenhouse, Lever and Ashby are one page, so the record and the picture are made here.
       if (!s.errors.length && !Object.keys(this.trouble).length && !s.fields.some((f) => f.required && !f.value)) this.log?.status('ready');
       await this.shot('before-submit.png');
       return { ...this.view(s), state: 'last_page', message: 'This looks like the last page: there is no Next button, or it would send the application. Ask the user to check it, and don\'t press Submit.' };
     }
-    this.wanted = {};
+    this.started = true; this.wanted = {}; this.byHand = {};
     const n = await this.settle(s);
     if (n.step === s.step && n.url === s.url && n.errors.length) return { ...this.view(n), message: 'The site did not accept this page. Fix these first.' };
     if (n.kind === 'review') { this.log?.status('ready'); await this.shot('before-submit.png'); }
@@ -570,7 +614,10 @@ export class Harness {
   keep(s) {
     const who = { ...this.who };
     for (const f of s.fields) if (this.wanted[f.id] && !matches(f, this.wanted[f.id])) delete who[f.id];
-    this.log?.page(s.step, s.fields, who);
+    // What was clicked in place by the AI, on controls the page reader can't list.
+    const extra = Object.values(this.byHand).filter((b) => !s.fields.some((f) => f.id === b.id));
+    for (const b of extra) who[b.id] = b.by;
+    this.log?.page(s.step, [...s.fields, ...extra], who);
   }
   // Answers about gender, race, disability and so on are blacked out. If that can't be done, there is no picture.
   async shot(name) {
@@ -599,6 +646,8 @@ export class Harness {
     if (Object.keys(this.trouble).length) stop.push(`could not fill correctly: ${Object.keys(this.trouble).join(', ')}`);
     const changed = s.fields.filter((f) => this.wanted[f.id] && !this.trouble[f.id] && !matches(f, this.wanted[f.id])).map((f) => f.id);
     if (changed.length) stop.push(`changed since it was filled: ${changed.join(', ')}`);
+    const unsure = Object.values(this.byHand).filter((b) => !b.sure).map((b) => b.id);
+    if (unsure.length) stop.push(`clicked, but could not be read back: ${unsure.join(', ')}`);
     if (this.log && alreadySubmitted(this.log.rec.url)) stop.push('already submitted');
     if (this.log && maybeSubmitted(this.log.rec.url)) stop.push('Submit was already pressed once, with no confirmation');
     if (!s.buttons.some((b) => SUBMIT.test(b.text))) stop.push('there is no Submit button here');
