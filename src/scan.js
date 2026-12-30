@@ -268,10 +268,9 @@ export function scanPage(arg = {}) {
 
     if (el.tagName === 'SELECT') {
       const names = cleanAll([...el.options].map((o) => o.textContent));
-      const f = add(el, 'select', labelOf(el), { names, options: names.filter((t, i) => t && (i || el.options[i].value !== '') && getComputedStyle(el.options[i]).display !== 'none' && !/^(select|choose)( one)?\b/i.test(t)) });
-      const t = names[el.selectedIndex] || '';
-      // A first choice with nothing behind it is a prompt ("Click here"), not an answer.
-      if (f) f.value = (el.selectedIndex === 0 && el.value === '') || /^(select|choose)( one)?\b/i.test(t) ? '' : t;
+      const prompt = (i) => !names[i] || (i === 0 && el.options[0].value === '') || /^(select|choose)( one)?\b/i.test(names[i]); // "Click here" with nothing behind it is not an answer
+      const f = add(el, 'select', labelOf(el), { names, options: names.filter((_, i) => !prompt(i) && getComputedStyle(el.options[i]).display !== 'none') });
+      if (f) f.value = el.selectedIndex < 0 || prompt(el.selectedIndex) ? '' : names[el.selectedIndex];
       continue;
     }
     if (el.tagName === 'BUTTON') {

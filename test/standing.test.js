@@ -1,0 +1,86 @@
+// Answers given once are reused only when a question clearly asks the same thing.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opensubmit-standing-'));
+process.env.OPENSUBMIT_HOME = dir;
+const { QUESTIONS, loadStanding, saveStanding, standingAnswer } = await import('../src/standing.js');
+const { needsPerson } = await import('../src/rules.js');
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const SKIP = "I don't want to answer";
+const me = { country: 'United States', work_authorization: 'Yes', sponsorship: 'Yes', relocation: 'Yes', salary: '120000', background_check: 'Yes', gender: 'Woman', race: 'Asian', hispanic: 'No', disability: 'No', veteran: 'I am not a veteran' };
+const yn = (label, more) => ({ label, type: 'choice', options: ['Yes', 'No'], ...more });
+const pick = (label, options, more) => ({ label, type: 'select', options, ...more });
+const is = (want, list, saved = me) => assert.deepEqual(list.filter((f) => standingAnswer(f, saved) !== want).map((f) => [f.label, standingAnswer(f, saved)]), []);
+
+test('saved privately, and only real answers are kept', () => {
+  assert.deepEqual(loadStanding(), {});
+  fs.writeFileSync(path.join(dir, 'standing.json'), '{}', { mode: 0o644 });
+  saveStanding({ ...me, gender: 'Something else', race: '', password: 'x' });
+  const { gender, race, ...rest } = me;
+  assert.deepEqual(loadStanding(), rest);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, 'standing.json')).mode & 0o777, 0o600);
+  assert.equal(standingAnswer(yn('Are you legally authorized to work in the United States?')), 'Yes');
+  assert.deepEqual(fs.readdirSync(dir), ['standing.json']);
+  assert.ok(QUESTIONS.every((q) => q.key && q.ask));
+});
+test('the usual wordings are covered', () => {
+  is('Yes', [yn('Are you legally authorized to work in the United States?'), yn('Are you authorized to work in the U.S.?'), yn('Are you legally authorised to work in the US'), yn('Are you eligible to work in the USA?'), yn('Are you legally authorized to work in the country in which this job is located?'),
+    yn('Do you have the legal right to work in the United States of America?'), yn('Will you now or in the future require sponsorship for employment visa status?'), yn('Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?'),
+    yn('Will you now, or in the future, require visa sponsorship to work in the United States?'), yn('Do you now or in the future require sponsorship?'), yn('Are you willing to relocate?'), yn('Would you be willing to relocate for this role?'), yn('Are you willing to undergo a background check?'),
+    { label: 'Are you legally authorized to work in the United States?', type: 'dropdown' }]);
+  is('120000', [{ label: 'Desired salary', type: 'text' }, { label: 'What are your salary expectations?', type: 'text' }, { label: 'Expected annual salary (USD)', type: 'text' }]);
+});
+test('anything more than the saved question goes to the person', () => is(undefined, [
+  yn('Are you authorized to work in Canada?'), yn('Are you authorized to work in the US or Canada?'), yn('Are you legally authorized to work in the UK?'), yn('Are you authorized to work in the United States without sponsorship?'), yn('Are you authorized to work in the US for any employer?'),
+  yn('Are you not authorized to work in the United States?'), yn('Are you eligible to work in the evenings?'), yn('Are you eligible to work overtime?'), yn('Are you a U.S. citizen?'), yn('Do you currently require sponsorship?'), yn('Will you require sponsorship in the future?'),
+  yn('Can you work without visa sponsorship?'), yn('Will you now or in the future require sponsorship to work in Germany?'), yn('Will you not require sponsorship?'), yn('Do you need relocation assistance?'), yn('Are you willing to relocate to London, United Kingdom?'), yn('Are you willing to relocate or travel weekly?'),
+  yn('Do you consent to a background check?'), yn('Are you willing to undergo a background check and a drug test?'), yn('Have you ever failed a background check?'), { label: 'I authorize a background check', type: 'checkbox' },
+  yn('Are you legally authorized to work in the United States?', { section: 'Emergency contact' }), pick('Are you legally authorized to work in the United States?', ['Yes, any employer', 'Yes, current employer only', 'No']),
+  ...['Current salary', 'Desired hourly rate', 'Minimum salary', 'Desired salary range', 'Desired salary (EUR)', 'Desired monthly salary', 'Is a salary of $90,000 acceptable?'].map((label) => ({ label, type: 'text' })), pick('Desired salary', ['$100k-$120k', '$120k-$140k']),
+  yn('Do you identify as transgender?'), pick('Sexual orientation', ['Woman', 'Asian', 'Other']), pick('Sex assigned at birth', ['Male', 'Female']), pick('Sex', ['Male', 'Female']), yn('Are you'), yn('?'), { label: 'Gender', type: 'text' }, yn('Do you need an accommodation for a disability?'), yn('Are you the spouse of a protected veteran?'), yn('I agree to the terms'),
+]));
+test('"no" to sponsorship covers now and later, and "yes" to only one of them does not', () => {
+  const f = yn('Do you currently require sponsorship?');
+  assert.equal(standingAnswer(f, { ...me, sponsorship: 'No' }), 'No'); assert.equal(standingAnswer(f, me), undefined);
+});
+test('nothing saved means nothing answered', () => {
+  is(undefined, [yn('Are you legally authorized to work in the United States?'), { label: 'Desired salary', type: 'text' }, pick('Gender', ['Male', 'Female'])], {});
+  is(undefined, [yn('Are you legally authorized to work?')], { work_authorization: 'Yes' });
+});
+
+const RACE = ['Hispanic or Latino', 'White (Not Hispanic or Latino)', 'Asian (Not Hispanic or Latino)', 'Two or More Races (Not Hispanic or Latino)', 'Decline to self-identify'];
+const DIS = ['Yes, I have a disability, or have had one in the past', 'No, I do not have a disability and have not had one in the past', 'I do not want to answer'];
+const VET = ['I am not a protected veteran', 'I identify as one or more of the classifications of a protected veteran', 'I don’t wish to answer'];
+test('personal answers become the exact choice on the site', () => {
+  is('Female', [pick('Gender', ['Male', 'Female', 'Decline To Self Identify']), pick('What is your gender?', ['Male', 'Female'])]);
+  is('Woman', [pick('Gender identity', ['Man', 'Woman', 'Non-binary'])]);
+  is(RACE[2], [pick('Race/Ethnicity', RACE)]); is('Asian (United States of America)', [pick('Race', ['Asian (United States of America)', 'White (United States of America)'])]);
+  is('No', [yn('Are you Hispanic or Latino?'), yn('Are you a protected veteran?'), yn('Hispanic/Latino')]);
+  is('Not Hispanic or Latino', [pick('Ethnicity', ['Hispanic or Latino', 'Not Hispanic or Latino'])]);
+  is(DIS[1], [pick('Disability Status', DIS), pick('Please check one of the boxes below:', DIS)]);
+  is(VET[0], [pick('Veteran Status', VET), pick('Please select', VET)]);
+});
+test('personal answers: every kind of veteran, and Hispanic or Latino of any race', () => {
+  const v = (veteran) => ({ ...me, veteran });
+  is(VET[1], [pick('Veteran Status', VET)], v('I am a protected veteran')); is(VET[0], [pick('Veteran Status', VET)], v('I am a veteran, but not a protected veteran'));
+  is('Yes', [yn('Are you a veteran?')], v('I am a veteran, but not a protected veteran')); is('No', [yn('Are you a protected veteran?')], v('I am a veteran, but not a protected veteran'));
+  const four = ['I am not a veteran', 'I am a veteran, but not a protected veteran', 'I am a protected veteran']; for (const x of four) is(x, [pick('Veteran status', four)], v(x));
+  is(RACE[0], [pick('Race/Ethnicity', RACE)], { ...me, hispanic: 'Yes' }); is(undefined, [pick('Race/Ethnicity', RACE)], { ...me, hispanic: undefined });
+});
+test('not wanting to answer is used only where the site offers it', () => {
+  const no = Object.fromEntries(Object.entries(me).map(([k, v]) => [k, ['gender', 'race', 'hispanic', 'disability', 'veteran'].includes(k) ? SKIP : v]));
+  is(DIS[2], [pick('Disability Status', DIS)], no); is(VET[2], [pick('Veteran Status', VET)], no);
+  for (const o of ['Prefer not to say', 'I do not wish to answer', 'Decline To Self Identify', 'I choose not to disclose', "I don't wish to answer"]) is(o, [pick('Gender', ['Male', 'Female', o])], no);
+  is(undefined, [pick('Gender', ['Male', 'Female']), pick('Gender', ['Male', 'Female', 'I prefer to self-identify'])], no);
+});
+test('no near matches: a missing choice goes to the person', () => is(undefined, [
+  pick('Gender', ['Male', 'Other']), pick('Race', ['South Asian', 'East Asian', 'White']), pick('Race', ['White', 'Black or African American']), pick('Veteran Status', ['Disabled veteran', 'Recently separated veteran']), pick('Gender', ['Female', 'Woman']),
+]));
+test('every question it answers is one the AI may not answer', () => {
+  for (const f of [yn('Are you legally authorized to work in the United States?'), yn('Are you willing to relocate?'), { label: 'Desired salary', type: 'text' }, pick('Gender', ['Male', 'Female']), pick('Please select', VET)]) { assert.ok(standingAnswer(f, me)); assert.ok(needsPerson(f)); }
+});

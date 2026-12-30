@@ -110,7 +110,7 @@ export class Harness {
     if (s.fields.some(isSecret)) { s.fields = s.fields.filter((f) => !isSecret(f)); s.kind = 'login'; }
     for (const f of s.fields) {
       f.step = s.step;
-      if (f.type === 'dropdown' || f.type === 'search') {
+      if (['dropdown', 'search', 'list'].includes(f.type)) {
         const seen = this.lists[`${s.step}|${f.id}`];
         if (seen) f.options = seen;
         else if (f.value && this.forPerson(f, [f.value])) { f.options = [f.value]; f.hide = true; } // the person chose it, and the choice says what it is about
@@ -243,7 +243,11 @@ export class Harness {
     if (needsPerson(f) && !said) return { ask: true }; // looked at again, because pages change while they are filled
     f.said = said;
 
-    if (f.type === 'list') return fillList(this, f, value, pick);
+    if (f.type === 'list') {
+      let ask = false;
+      const r = await fillList(this, f, value, (want, options) => { ask ||= this.mustAsk(f, options); return ask ? null : pick(want, options); });
+      return ask ? { ask: true } : r;
+    }
     if (f.yesno) return fillYesNo(this, f, value);
     let picked;
     if (f.type === 'text' || f.type === 'long_text') { await at('field').fill(String(value)); await at('field').blur(); }
