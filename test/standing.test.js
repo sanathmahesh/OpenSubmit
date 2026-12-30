@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opensubmit-standing-'));
 process.env.OPENSUBMIT_HOME = dir;
-const { QUESTIONS, loadStanding, saveStanding, standingAnswer } = await import('../src/standing.js');
+const { QUESTIONS, loadStanding, saveStanding, standingAnswer, standingConsent } = await import('../src/standing.js');
 const { needsPerson } = await import('../src/rules.js');
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -100,3 +100,26 @@ test('no near matches: a missing choice goes to the person', () => is(undefined,
 test('every question it answers is one the AI may not answer', () => {
   for (const f of [yn('Are you legally authorized to work in the United States?'), yn('Are you willing to relocate?'), { label: 'Desired salary', type: 'text' }, pick('Gender', ['Male', 'Female']), pick('Please select', VET)]) { assert.ok(standingAnswer(f, me)); assert.ok(needsPerson(f)); }
 });
+
+const box = (label, more) => ({ label, type: 'checkbox', ...more });
+const ok = { terms: 'Yes' };
+const ticks = (want, list) => assert.deepEqual(list.filter((f) => standingConsent(f, ok) !== want).map((f) => [f.label, f.about]), []);
+const POINTER = 'Check this box to confirm the statement above.'; const T = { section: 'Terms and Conditions' };
+test('the standing OK covers ordinary terms, privacy notices and "my answers are true"', () => {
+  ticks(true, [box('I agree to the terms and conditions'), box('Yes, I have read and consent to the terms and conditions'), box('I have read and understood the Privacy Notice'), box('I acknowledge the Adobe Candidate Privacy Policy.'),
+    box('I have read the terms and conditions for employment with Adobe'), box("I agree to Adobe's Terms of Use and Privacy Policy"), box('I certify that the information provided in this application is true and complete to the best of my knowledge.'),
+    box('I understand that false or misleading information may result in rejection of my application or termination of employment. My answers are true.'), box('I consent to the processing of my personal data for recruitment purposes'),
+    box(POINTER, { ...T, about: 'I certify that the information I have provided is true and accurate.' }), box('I agree', { about: 'I have read the Candidate Privacy Notice.' })]);
+  assert.equal(standingConsent(box('I agree to the terms and conditions'), {}), false); assert.equal(standingConsent(box('I agree to the terms and conditions'), { terms: 'No' }), false);
+});
+test('anything else still stops for the person', () => ticks(false, [
+  box(POINTER, T), box('I agree'), box('I agree', T), box('I accept the statement above'),
+  ...['I agree to the Mutual Arbitration Agreement', 'I agree to the terms and conditions, including binding arbitration', 'I agree to the terms and waive my right to a jury trial', 'I waive any class action', 'I accept the non-compete terms', 'I agree to the non-solicitation terms',
+    'I agree to the privacy policy and to receive marketing emails', 'I agree to the terms and to text messages', 'Join our talent community. I accept the privacy policy.', 'Use my personal data for future opportunities', 'Keep my personal information on file',
+    'I consent to a background check', 'I authorize a consumer report under these terms', 'I consent to a credit check', 'I agree that my electronic signature is binding and my answers are true', 'My answers are true. You may contact my former employers.',
+    'I do not agree to the terms', 'I agree to the terms and to employment at will', 'I agree to share my personal data with third parties', 'I agree to the terms and to be photographed', 'I accept the terms of the Equity Plan', 'I confirm it is true that I am a protected veteran', 'I confirm it is true that I am legally authorized to work',
+    'I agree to the terms: https://example.com', 'I agree to the terms ... and the rest'].map((l) => box(l)),
+  box(POINTER, { ...T, about: 'Any dispute is settled by binding arbitration. My answers are true.' }), box('I agree to the terms', { about: `${'I agree to the terms. '.repeat(100)}` }), box('I agree to the terms', { section: 'Arbitration Agreement' }),
+  { label: 'I agree to the terms and conditions', type: 'choice', options: ['Yes', 'No'] }, { label: 'I agree to the terms and conditions', type: 'text' }, box(''),
+]));
+test('invisible characters do not hide an unusual term', () => ticks(false, [box('I agree to the terms and arbi\u200btration'), box('I agree to the terms and \u0430rbitration'), box('I agree to the terms and \u0410rbitration'), box('I agree to the terms and Bylaws')]));

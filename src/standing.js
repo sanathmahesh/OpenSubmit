@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './store.js';
-import { norm } from './rules.js';
+import { norm, isPersonal } from './rules.js';
 
 const SKIP = "I don't want to answer";
 export const QUESTIONS = [
@@ -15,6 +15,7 @@ export const QUESTIONS = [
   { key: 'salary', ask: 'What yearly salary do you want? Write it the way it should appear on forms, for example 120000.' },
   { key: 'background_check', ask: 'Are you willing to have a background check?', options: ['Yes', 'No'] },
   { key: 'over_18', ask: 'Are you 18 or older?', options: ['Yes', 'No'] },
+  { key: 'terms', ask: 'May OpenSubmit tick these boxes on job applications for you, without asking each time?\n  - "I agree to the terms and conditions" of the application or the job site\n  - "I have read the privacy notice", and using your details for the application\n  - "My answers are true and complete"\nThe text of each one is saved in the log. It still stops for anything else, such as arbitration, a non-compete, a background check, marketing or a signature.', options: ['Yes', 'No'] },
   { key: 'gender', ask: 'What is your gender?', options: ['Man', 'Woman', 'Non-binary', SKIP] },
   { key: 'race', ask: 'What is your race?', options: ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'Native Hawaiian or Other Pacific Islander', 'White', 'Two or more races', SKIP] },
   { key: 'hispanic', ask: 'Are you Hispanic or Latino?', options: ['Yes', 'No', SKIP] },
@@ -177,4 +178,34 @@ export function standingAnswer(field, saved = loadStanding()) {
     return saved[key] === SKIP ? oneOf(options, declines) : p.pick(saved[key], options, saved, label);
   }
   return undefined;
+}
+
+// Consent boxes. The person gave one standing OK for the three ordinary kinds: application terms, privacy notices, and "my answers are true".
+// Never one of those, whatever else the text says.
+const UNUSUAL = /arbitrat|compet|solicit|class action|\bjury|\bwaiv|\breleas|indemnif|liabilit|marketing|promotion|newsletter|subscri|talent|future|other (jobs?|roles?|positions?|opportunit)|\bsms\b|text messag|whatsapp|\bcalls?\b|phone|background|credit|consumer|investigat|\bdrug|medical|criminal|\breferences?\b|(former|previous|current|past) employer|\bsign|initials|third.part|affiliate|partner|transfer|\bsell|\brecord|video|\bai\b|automated|biometric|disclosure|confidential|\bassign|\bfees?\b|\bpay|salary|relocat|sponsor|\bvisa|legally|sensitive|special categor|\bretain|\bkeep|\bstore|\bat.will\b|\bopt\b|\bnot\b|n't\b|unless|except/i;
+// Even then, every word has to be one that ordinary boxes use. One unknown word, other than the company's name, and the person decides.
+const ORDINARY = new Set(`a an the this that these those all any each and or of to in on for with by from at as is are be been was were will would may can has have had it its i my me we us our you your
+  yes check checking tick ticking click clicking select box checkbox button above below following statement statements confirm confirming acknowledge accept agree agreeing certify declare attest affirm hereby consent understand understood read reviewed bound abide comply
+  terms term conditions condition use service website site agreement policy policies privacy notice notices statement data protection candidate candidates applicant applicants applicant's recruitment recruiting hiring job jobs career careers employment position role application applications applying apply process processing processed collect collection collected using used purpose purposes personal information details described outlined set out accordance according
+  answers answer responses response given provided provide providing submitted submitting submit contained included resume cv materials documents form true accurate correct complete completed truthful best knowledge belief false misleading incomplete inaccurate untrue omission omissions misrepresentation misrepresentations falsification facts material result lead grounds cause rejection refusal disqualification dismissal termination withdrawal offer consideration considered further if discovered later company employer inc llc ltd corp gmbh`.split(/\s+/));
+const SUBJECT = /\bterms\b|privacy|data protection|personal (data|information|details)|\b(true|truthful|accurate|correct)\b/i;
+
+// May this box be ticked on the strength of the standing OK? field.about is the text the box refers to, when it isn't in the label.
+export function standingConsent(field, saved = loadStanding()) {
+  if (saved.terms !== 'Yes' || field?.type !== 'checkbox' || !field.label) return false;
+  const text = [field.label, field.about].filter(Boolean).join('\n').normalize('NFKC').replace(/[\u2018\u2019]/g, "'");
+  const around = `${field.section || ''} ${field.step || ''}`;
+  // Too long, or cut short on the way here, means part of it was never looked at.
+  if (text.length > 2000 || /\.\.\.|\u2026/.test(text)) return false;
+  if (UNUSUAL.test(text) || UNUSUAL.test(around) || OTHERS.test(around) || isPersonal({ label: text, section: field.section, step: field.step })) return false;
+  if (!SUBJECT.test(text)) return false; // "I agree" or "the statement above", with nothing to say what that is
+  const unknown = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'&-]*/gu) || []).filter((w) => !ORDINARY.has(w.toLowerCase()) && !ORDINARY.has(w.toLowerCase().replace(/'s$/, '')));
+  const company = new Set(unknown.map((w) => w.replace(/'s$/, '')));
+  if (company.size > 1 || /https?:|www\./i.test(text)) return false;
+  // It has to be used like a company's name: "Acme's terms", "Acme Privacy Policy", "a job with Acme". Not "the terms and Bylaws".
+  const [name] = company;
+  if (!name) return true;
+  if (!/^[A-Z][A-Za-z0-9&-]*$/.test(name)) return false;
+  const uses = text.split(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, 'u'));
+  return uses.slice(1).every((after, i) => /^'s\b/.test(after) || /^ (candidate|applicant|recruitment|job|privacy|terms|website|site|data protection)\b/i.test(after) || /\b(with|by|at|from|for) $/i.test(uses[i]));
 }
