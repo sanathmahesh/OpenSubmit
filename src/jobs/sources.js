@@ -1,10 +1,14 @@
 // Where jobs come from. The readers and the employer list are from career-ops (see src/vendor/career-ops/README.md).
-import { neverOpen } from '../safety.js';
+import { checkLink, neverOpen } from '../safety.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { canonicalJobKey } from '../vendor/career-ops/url-key.mjs';
 import { decodeBase64Parts, linkedInJobsFromText, linkedInOffers } from '../vendor/career-ops/lib/linkedin-import.mjs';
 import { makeHttpCtx } from '../vendor/career-ops/providers/_http.mjs';
+import { classifyLiveness } from '../vendor/career-ops/liveness-core.mjs';
+import { guardPosting } from '../vendor/career-ops/posting-guard.mjs';
+import { extraFeeds, extraGaps, isExtra, readExtra, shortLink } from './extra.js';
+import { read } from './files.js';
 import { company } from './match.js';
 
 const here = (p) => new URL(`../vendor/career-ops/${p}`, import.meta.url);
@@ -19,12 +23,15 @@ export const boardsOf = (name) => {
 
 const label = { remoteok: 'Remote OK', weworkremotely: 'We Work Remotely', hackernews: 'Hacker News: Who is hiring', workingnomads: 'Working Nomads', '4dayweek': '4 Day Week', pythonorg: 'Python.org', 'a16z-speedrun-talent': 'a16z talent network', 'startup-jobs': 'Startup Jobs', cryptocurrencyjobs: 'Cryptocurrency Jobs', larajobs: 'LaraJobs', tiktok: 'TikTok', goldman: 'Goldman Sachs', epam: 'EPAM', ibm: 'IBM', nodesk: 'NoDesk' };
 const EMPLOYER = ['tiktok', 'goldman', 'epam', 'ibm', 'atlassian', 'amazon'];
+// Boards found on the web for this person come first, then the open feeds, then the big list.
+export const allBoards = (search) => { const mine = read('my_boards.json', []); const seen = new Set(mine.map((b) => b.url)); return [...mine, ...feeds(search), ...boards().filter((b) => !seen.has(b.url))]; };
 export const feeds = (search) => ['remoteok', 'remotive', 'weworkremotely', 'himalayas', 'hackernews', 'arbeitnow', 'jobicy', 'workingnomads', 'jobspresso', 'nodesk', '4dayweek', 'pythonorg', 'a16z-speedrun-talent', 'startup-jobs', 'cryptocurrencyjobs', 'larajobs', 'tiktok', 'goldman', 'epam', 'ibm', 'atlassian']
   .map((id) => ({ system: id, url: `feed:${id}`, name: label[id] || id[0].toUpperCase() + id.slice(1), feed: true, employer: EMPLOYER.includes(id) }))
-  .concat(search.titles.map((t) => ({ system: 'amazon', url: `feed:amazon:${t.toLowerCase()}`, name: 'Amazon', feed: true, employer: true, entry: { amazon: { base_query: t } } })));
+  .concat(search.titles.map((t) => ({ system: 'amazon', url: `feed:amazon:${t.toLowerCase()}`, name: 'Amazon', feed: true, employer: true, entry: { amazon: { base_query: t } } })), extraFeeds(search));
 
 // Places nobody can read this way (LinkedIn is in alerts.js), so the person knows what the list is missing.
-export const GAPS = [
+export const gaps = (search) => [
+  ...extraGaps(search),
   { source: 'Indeed, Glassdoor and ZipRecruiter', why: 'they have no open feed and block automated reading. Their jobs are only found on the employer\'s own board.' },
   { source: 'Employers on Rippling, BambooHR, iCIMS and UKG', why: 'left out because of terms of use or missing permission. Paste a link to add one.' },
 ];
@@ -32,17 +39,18 @@ export const GAPS = [
 const readers = {};
 // Reads one board or feed. Returns { jobs, partial } or throws.
 export async function readBoard(b, { wanted, signal } = {}) {
+  if (isExtra(b)) return readExtra(b, makeHttpCtx(), { wanted });
   const provider = readers[b.system] ||= (await import(here(`providers/${b.system}.mjs`))).default;
   const entry = { name: b.name, ...(b.feed ? b.entry : { careers_url: b.url }), provider: b.system };
   const ctx = { ...makeHttpCtx(), info() {}, titleWanted: wanted, signal };
   const list = await provider.fetch(entry, ctx);
   if (!Array.isArray(list)) throw new Error('did not return a list of jobs');
-  const direct = !b.feed || b.employer;
+  const direct = !b.feed || b.employer; // AppliTrack writes its page with a script, and bits of it can end up in a title
   return {
     partial: Boolean(list.truncated),
     jobs: list.filter((j) => j?.title && /^https?:\/\//.test(j.url || '')).map((j) => ({
-      title: String(j.title).trim(), url: j.url, company: String((direct ? b.name : j.company) || j.company || '').trim(), location: String(j.location || '').trim(),
-      workplace: j.workplaceType, country: j.country, posted: j.postedAt, salary: j.salary, description: j.description ? String(j.description).slice(0, 8000) : undefined,
+      title: String(j.title).split("'); document.write(")[0].trim(), url: j.url, company: String((direct ? b.name : j.company) || j.company || '').trim(), location: String(j.location || '').trim(),
+      ...(b.mine ? { local: true } : {}), workplace: j.workplaceType, country: j.country, posted: j.postedAt, salary: j.salary, description: j.description ? String(j.description).slice(0, 8000) : undefined,
       source: b.feed ? b.name : b.system, board: b.url, direct,
     })),
   };
@@ -77,10 +85,28 @@ export function jobsWithoutLinks(text) {
 
 const plain = (html) => String(html || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|li|div|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 export { neverOpen };
+// Hidden text and invisible letters can carry orders for an AI. They come out before any AI reads a description.
+export const clean = (text) => (text ? guardPosting(String(text), 'text').clean.trim().slice(0, 8000) : text);
+
+// Reads a page and follows it if it has moved, checking every address on the way.
+export async function openPage(url, http = makeHttpCtx()) {
+  for (let hop = 0; hop < 6; hop++) {
+    const ok = checkLink(url); if (!ok.url) throw new Error(ok.why);
+    if (neverOpen(ok.url)) throw new Error('OpenSubmit never opens this site');
+    const r = await http.fetchResponse(ok.url, { redirect: 'manual', timeoutMs: 20000, headers: { accept: 'text/html' } }).catch((e) => { e.at = ok.url; throw e; });
+    const to = r.status >= 300 && r.status < 400 && r.headers.get('location');
+    if (!to) return { url: ok.url, html: await r.text() };
+    url = new URL(to, ok.url).href;
+  }
+  throw new Error('the page kept sending us somewhere else');
+}
+
 // The job page's own description, for boards whose list leaves it out. Most job pages carry it for search engines.
-export async function readPosting(url) {
+export async function readPosting(url, open = openPage) {
   if (neverOpen(url)) return null;
-  const html = await makeHttpCtx().fetchText(url, { timeoutMs: 20000 });
+  let got; try { got = await open(url); } catch (e) { if (shortLink(url) && e.at && !shortLink(e.at)) return { url: e.at }; throw e; } // where it goes is worth knowing even if that page can't be read
+  const { url: at, html } = got;
+  const moved = shortLink(url) && !shortLink(at) ? { url: at } : {};
   for (const [, block] of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     let j; try { j = JSON.parse(block); } catch { continue; }
     const p = [j, ...(Array.isArray(j) ? j : []), ...(j?.['@graph'] || [])].find((x) => x && [].concat(x['@type']).includes('JobPosting'));
@@ -88,9 +114,19 @@ export async function readPosting(url) {
     const where = [].concat(p.jobLocation || []).map((l) => [l?.address?.addressLocality, l?.address?.addressRegion, l?.address?.addressCountry?.name || l?.address?.addressCountry].filter((x) => typeof x === 'string').join(', ')).filter(Boolean).join('; ');
     const until = Date.parse(p.validThrough); const posted = Date.parse(p.datePosted);
     return {
-      title: plain(p.title), company: plain(p.hiringOrganization?.name), location: where || undefined, description: plain(plain(p.description)).slice(0, 8000) || undefined,
+      ...moved, title: plain(p.title), company: plain(p.hiringOrganization?.name), location: where || undefined, description: plain(plain(p.description)).slice(0, 8000) || undefined,
       ...(p.jobLocationType === 'TELECOMMUTE' ? { workplace: 'remote' } : {}), ...(posted ? { posted } : {}), closed: Boolean(until && until < Date.now()),
     };
   }
-  return {};
+  // No job data on the page. career-ops' check says if the words on it mean the job is closed. Too little text proves nothing.
+  const v = classifyLiveness({ status: 200, requestedUrl: url, finalUrl: at, bodyText: plain(html) });
+  if (v.result === 'expired' && v.code === 'expired_body') return { ...moved, closed: true };
+  const words = bodyOf(html);
+  return { ...moved, ...(words && (v.result === 'active' || v.code === 'no_apply_control') ? { description: words.slice(0, 8000), page_words: true } : {}) };
+}
+// The words of a page without its menus: everything from a few lines above the first real sentence. Nothing if there is none.
+export function bodyOf(html) {
+  const lines = plain(html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(nav|header|footer|noscript|select|svg|head)\b[\s\S]*?<\/\1>/gi, ' ')).split('\n').filter((l) => !/\bcookies?\b/i.test(l));
+  const at = lines.findIndex((l) => l.length > 90); const text = at < 0 ? '' : lines.slice(Math.max(0, at - 12)).join('\n');
+  return text.length > 400 ? text : '';
 }

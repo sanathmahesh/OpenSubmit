@@ -10,11 +10,15 @@ beforeEach(() => { process.env.OPENSUBMIT_HOME = path.join(root, String(n++)); }
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { saveSearch } = await import('../src/jobs/search.js');
 const { placeFit, ruleOut, score, titleFit, yearsAsked, yearsWorked } = await import('../src/jobs/match.js');
-const { addFromFile, addFromText, coverage, mergeJobs, ranked, startSearch } = await import('../src/jobs/find.js');
-const { boards, jobsFromText, neverOpen, readPosting } = await import('../src/jobs/sources.js');
+const { addFound, addFromFile, addFromText, coverage, judgeJobs, mergeJobs, ranked, startSearch } = await import('../src/jobs/find.js');
+const { bodyOf, boards, clean, jobsFromText, neverOpen, readPosting } = await import('../src/jobs/sources.js');
 const { batchReport, finishJob, nextJob } = await import('../src/jobs/batch.js');
 const { linkedinAlerts, planAlerts, wordings } = await import('../src/jobs/alerts.js');
-const { addJobTools } = await import('../src/jobs/tools.js');
+const { addJobTools, listJobs } = await import('../src/jobs/tools.js');
+const { addEmployers, findBoard } = await import('../src/jobs/employers.js');
+const { extraFeeds, readExtra, saveKey, zapplyRows } = await import('../src/jobs/extra.js');
+const { searchTask } = await import('../src/jobs/task.js');
+const { judgeLocally, searchFromWords } = await import('../src/jobs/local.js');
 const { AppLog, saveConfig } = await import('../src/store.js');
 
 const want = { titles: ['Software Engineer'], places: ['Pittsburgh, PA', 'New York'], skills: ['Python', 'SQL'], years: 2 };
@@ -87,7 +91,7 @@ test('a second search skips boards read today, new titles start over, and a job 
   assert.equal(reads, 1);
   saveSearch({ titles: ['Software Engineer', 'Data Analyst'] });
   assert.equal(coverage([board('ok')]).left, 1);
-  jobs = []; await run([board('ok')], reader);
+  jobs = [job({ title: 'Nurse', url: 'https://job-boards.greenhouse.io/acme/jobs/9' })]; await run([board('ok')], reader);
   assert.equal(reads, 2); assert.equal(ranked().length, 0);
 });
 
@@ -151,7 +155,7 @@ test('the page is read before a job is handed out, and it can lose its place', a
 test('nothing here can submit or switch auto-submit on', async () => {
   saveConfig({ auto_submit: false }); const names = [];
   addJobTools((name) => names.push(name));
-  assert.deepEqual(names, ['save_search', 'find_jobs', 'get_jobs', 'linkedin_alerts', 'add_jobs', 'next_job', 'ask_later', 'save_answers', 'finish_job']);
+  assert.deepEqual(names, ['save_search', 'find_jobs', 'get_jobs', 'linkedin_alerts', 'add_employers', 'judge_jobs', 'add_jobs', 'next_job', 'ask_later', 'save_answers', 'finish_job']);
   const code = fs.readdirSync(new URL('../src/jobs', import.meta.url)).map((f) => fs.readFileSync(new URL(`../src/jobs/${f}`, import.meta.url), 'utf8')).join('\n');
   assert.doesNotMatch(code, /saveConfig|\.submit\(/);
 });
@@ -209,4 +213,98 @@ test('a saved alert file is read, and other files are not', async () => {
   const file = path.join(root, 'alert.eml'); fs.writeFileSync(file, ALERT.replace('Acme', 'Nowhere Ltd Zq').replace('Hidden Co', 'Nowhere Too Zq'));
   assert.equal((await addFromFile(file)).added, 2);
   await assert.rejects(addFromFile('/etc/passwd'), /Save the email/);
+});
+
+test('titles work outside tech, and "staff" is only senior for engineers', () => {
+  assert.ok(titleFit('Registered Nurses - ICU', ['Registered Nurse'])); assert.ok(titleFit('3rd Grade Teacher', ['Grade Teacher']));
+  const s = { ...want, places: [], countries: [], remote: 'yes', not_titles: [], not_companies: [], skip_if_says: [], levels: ['entry'] };
+  assert.equal(ruleOut({ title: 'Staff Nurse' }, { ...s, titles: ['Nurse'] }), null);
+  assert.equal(ruleOut({ title: 'Lead Teacher' }, { ...s, titles: ['Lead Teacher'] }), null);
+  assert.match(ruleOut({ title: 'Staff Software Engineer' }, s), /level/);
+});
+
+test('dropping a title or adding a narrower one does not read every board again', async () => {
+  let reads = 0; const reader = async () => { reads++; return { jobs: [], partial: false }; };
+  saveSearch({ ...want, titles: ['Nurse', 'Teacher'] }); await run([board('ok')], reader);
+  saveSearch({ titles: ['Nurse', 'ICU Nurse'] }); await run([board('ok')], reader); assert.equal(reads, 1);
+  saveSearch({ titles: ['Nurse', 'Teacher'] }); await run([board('ok')], reader); assert.equal(reads, 2, 'Teacher was not looked for in between');
+});
+
+const page = (pages) => async (url) => { if (!(url in pages)) throw Object.assign(new Error('HTTP 404'), { status: 404 }); return { url, html: pages[url] }; };
+test('the job board behind a careers page is found, also one click further, and a partner\'s board is not mistaken for it', async () => {
+  const at = 'https://www.oakhospital.org/careers';
+  let r = await findBoard(at, 'Oak Hospital', page({ [at]: '<a href="/careers/search">Search jobs</a>', 'https://www.oakhospital.org/careers/search': '<iframe src="https://oakhospital.wd5.myworkdayjobs.com/External"></iframe>' }));
+  assert.equal(r.board.system, 'workday');
+  r = await findBoard(at, 'Oak Hospital', page({ [at]: '<a href="https://urgentpartner.wd5.myworkdayjobs.com/Jobs">Partner</a>' }));
+  assert.equal(r.board, undefined); assert.match(r.why, /another company/);
+  r = await findBoard(at, 'Oak Hospital', page({ [at]: '<a href="https://careers-oak.icims.com/jobs">Jobs</a>' }));
+  assert.match(r.why, /does not read/);
+  assert.equal((await findBoard('https://www.applitrack.com/oak/onlineapp/', 'Oak Schools', page({}))).board.system, 'applitrack');
+});
+
+test('an employer found on the web is read in full, kept for later searches, and shows titles that may be the same work', async () => {
+  saveSearch({ wish: 'warehouse work', titles: ['Warehouse Associate'], places: ['Tulsa, OK'] });
+  const jobs = [job({ title: 'Warehouse Associate', location: 'Tulsa, OK', url: 'https://www.applitrack.com/x/1' }), job({ title: 'Store Clerk', url: 'https://www.applitrack.com/x/2' }), job({ title: 'Warehouse Selector', location: 'Tulsa, OK', url: 'https://www.applitrack.com/x/3' })];
+  const io = { reader: async () => ({ jobs, partial: false }), open: page({}), look: () => [], opener: none };
+  const r = await addEmployers({ employers: [{ name: 'Oak', url: 'https://www.applitrack.com/oak/onlineapp/' }, { name: 'No Link' }, { name: 'Copy', url: 'https://www.indeed.com/cmp/oak' }] }, io);
+  const by = Object.fromEntries(r.employers.map((e) => [e.name, e]));
+  assert.equal(by.Oak.that_fit, 1); assert.equal(by.Oak.some_other_titles[0], 'Warehouse Selector');
+  assert.ok(by['No Link'].not_read); assert.ok(by.Copy.not_read);
+  assert.ok(coverage().sources.some((s) => s.source === 'applitrack')); assert.equal(ranked().length, 1);
+});
+
+test('an opening found on the web is checked first: closed, missing and private links are refused', async () => {
+  saveSearch({ ...want, titles: ['Registered Nurse'], places: [] });
+  const opener = async (url) => { if (url.endsWith('gone')) throw Object.assign(new Error('HTTP 404'), { status: 404 }); if (url.endsWith('shut')) return { closed: true }; return { title: 'Nurse II, Cardiac', description: 'Care for patients.' }; };
+  const one = (url) => ({ title: 'Nurse', company: 'Oak', url });
+  const r = await addFound(['https://oak.org/ok', 'https://oak.org/gone', 'https://oak.org/shut', 'https://127.0.0.1/x', 'https://www.linkedin.com/jobs/view/5'].map(one), { opener });
+  assert.equal(r.refused.length, 3); assert.equal(r.jobs.length, 2);
+  assert.ok(ranked().some((j) => j.title === 'Nurse II, Cardiac' && j.direct), 'its title is not in the search, but the AI picked it');
+  assert.ok(ranked().some((j) => !j.direct && /linkedin/.test(j.url)));
+});
+
+test('the AI\'s judgement replaces the rough score, until the person wants something else', async () => {
+  saveSearch({ ...want, wish: 'python work' }); await run([board('ok')], async () => ({ jobs: [job({ board: 'ok' })], partial: false }));
+  const { id } = ranked()[0]; assert.equal(listJobs({ to_judge: true }).jobs[0].id, id);
+  assert.equal(judgeJobs({ jobs: [{ id, fit: 40, why: 'needs a clearance' }, { id: 'nope', fit: 90, why: '' }] }).not_on_the_list[0], 'nope');
+  assert.equal(ranked()[0].score, 40); assert.equal((await nextJob({ opener: none })).state, 'no_more_jobs'); assert.equal(listJobs({ to_judge: true }).jobs.length, 0);
+  saveSearch({ wish: 'any engineering work' }); assert.equal(listJobs({ to_judge: true }).jobs.length, 1);
+});
+
+test('hidden letters are taken out of a description, and a page is cut down to the posting', () => {
+  assert.equal(clean(`Care for pa\u200Btients${String.fromCodePoint(0xE0069, 0xE0067)}`), 'Care for patients');
+  const text = bodyOf(`<nav>Home</nav><p>Menu</p><h1>Nurse</h1><p>${'You will care for patients on a busy ward, day and night. '.repeat(10)}</p>`);
+  assert.match(text, /Nurse\nYou will/); assert.doesNotMatch(text, /Home/); assert.equal(bodyOf('<p>Log in</p>'), '');
+});
+
+test('GitHub lists are only read for people early in their career, and a changed list is not an empty one', async () => {
+  const lists = (levels) => extraFeeds({ ...want, remote: 'yes', countries: ['United States'], levels }).filter((f) => f.system === 'github');
+  assert.equal(lists(['senior']).length, 0); assert.equal(lists(['intern']).length, 2); assert.equal(lists([]).length, 4);
+  const rows = zapplyRows('| Company | Role | Location | Posted | Visa | **Apply** |\n|--|--|--|--|--|--|\n| **Oak &amp; Co** | Data Intern | Tulsa, OK | First seen 2d |  | [<img src="a.png">](https://jobs.lever.co/oak/1?utm_source=zapply) |', 1e12);
+  assert.deepEqual(rows, [{ title: 'Data Intern', company: 'Oak & Co', location: 'Tulsa, OK', url: 'https://jobs.lever.co/oak/1', posted: 1e12 - 2 * 864e5, direct: true }]);
+  await assert.rejects(readExtra(lists([]).find((f) => f.list.table), { fetchText: async () => '# moved' }), /new shape/);
+});
+
+test('Adzuna is only searched with the person\'s own key, and the key never shows up in a message', async () => {
+  const s = { ...want, titles: ['Nurse'], places: ['Tulsa, OK'], remote: 'yes', countries: ['United States'], levels: ['senior'] };
+  assert.equal(extraFeeds(s).length, 0); saveKey('adzuna', { app_id: 'me', app_key: 'sekret' });
+  const [feed] = extraFeeds(s); let asked;
+  const http = { fetchJson: async (u) => { asked = new URL(u); return { count: 1, results: [{ title: 'Staff <strong>Nurse</strong>', company: { display_name: 'Oak' }, location: { display_name: 'Tulsa' }, redirect_url: 'https://www.adzuna.com/land/1', created: '2026-12-01T00:00:00Z', description: 'Short' }] }; } };
+  const r = await readExtra(feed, http, { pause: 0 });
+  assert.equal(asked.searchParams.get('where'), 'Tulsa, OK'); assert.equal(r.jobs[0].title, 'Staff Nurse'); assert.equal(r.jobs[0].source, 'Jobs by Adzuna'); assert.equal(r.jobs[0].direct, false);
+  await assert.rejects(readExtra(feed, { fetchJson: async (u) => { throw new Error(`failed ${u}`); } }, { pause: 0 }), (e) => !e.message.includes('sekret'));
+});
+
+test('the unattended search gets no tool that applies, signs in or reads the profile', () => {
+  assert.equal(searchTask(), null); saveSearch({ ...want, wish: 'python work, no travel' });
+  const t = searchTask(); assert.match(t.prompt, /no travel/);
+  assert.deepEqual(t.tools, ['add_employers', 'add_jobs', 'get_jobs', 'judge_jobs']);
+});
+
+test('a small local model turns words into a search, and what it makes up is left out', async () => {
+  const made = { titles: ['Registered Nurse', 'RN'], places: ['Tulsa, OK', 'Boston, MA'], remote: 'no', levels: [], min_salary: 90000, not_titles: ['manager'], not_companies: [], skip_if_says: [], skills: ['ICU', 'surgery'] };
+  const r = await searchFromWords({}, 'ICU nurse in Tulsa, no management', async () => made);
+  assert.deepEqual(r.problems, []); assert.deepEqual(r.search.places, ['Tulsa, OK']); assert.equal(r.search.min_salary, null); assert.deepEqual(r.search.skills, ['ICU']);
+  saveSearch(want); await run([board('ok')], async () => ({ jobs: [job({ board: 'ok' })], partial: false }));
+  assert.equal(await judgeLocally({}, { ask: async () => ({ missing: [], why: 'fits', fit: 88 }) }), 1); assert.equal(ranked()[0].score, 88);
 });

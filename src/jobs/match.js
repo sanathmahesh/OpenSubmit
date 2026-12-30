@@ -5,7 +5,9 @@ const PLAIN = [
   [/\bqa\b/g, 'quality assurance'], [/\bux\b/g, 'user experience'], [/\bui\b/g, 'user interface'], [/\binternship\b/g, 'intern'], [/\banalysts\b/g, 'analyst'],
 ];
 export const fold = (s) => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
-const title = (s) => PLAIN.reduce((t, [re, to]) => t.replace(re, to), fold(s));
+const title = (s) => PLAIN.reduce((t, [re, to]) => t.replace(re, to), fold(s)).replace(/\b(\p{L}{3,}[^s\W])s\b/gu, '$1'); // nurses, teachers
+const known = new Map(); // the wanted titles are compared with millions of others
+const wantedTitle = (x) => { if (!known.has(x)) known.set(x, title(x)); return known.get(x); };
 const has = (text, phrase) => ` ${text} `.includes(` ${phrase} `);
 export const company = (s) => fold(s).replace(/\b(inc|incorporated|llc|ltd|limited|corp|corporation|gmbh|plc|the)\b/g, '').replace(/\s+/g, ' ').trim();
 export const sameTitle = (a, b) => title(a) === title(b);
@@ -16,18 +18,20 @@ export function titleFit(jobTitle, wanted) {
   const t = title(jobTitle); const w = new Set(t.split(' '));
   let best = 0;
   for (const x of wanted) {
-    const want = title(x); const words = want.split(' ').filter((y) => !['of', 'and', 'the', 'a'].includes(y));
+    const want = wantedTitle(x); const words = want.split(' ').filter((y) => !['of', 'and', 'the', 'a'].includes(y));
     if (!words.length || !words.every((y) => w.has(y))) continue;
     if (OTHER_JOB.some((y) => w.has(y) && !words.includes(y))) continue;
     best = Math.max(best, has(t, want) ? 1 : 0.75);
   }
   return best;
 }
-export function levelOf(jobTitle) {
-  const t = title(jobTitle);
+// "Staff Nurse" and "Staff Accountant" are not senior the way "Staff Engineer" is, and a word of the wanted title says nothing about level.
+export function levelOf(jobTitle, wanted = []) {
+  let t = title(jobTitle);
+  for (const x of wanted) { const w = wantedTitle(x); if (w && has(t, w)) t = ` ${t} `.replace(` ${w} `, ' ').trim(); }
   if (/\b(intern|co op|coop|apprentice|working student|werkstudent)\b/.test(t)) return 'intern';
   if (/\b(vp|vice president|chief|director|head of)\b/.test(t)) return 'executive';
-  if (/\b(staff|principal|lead|distinguished|architect)\b/.test(t)) return 'lead';
+  if (/\b(principal|lead|distinguished|architect)\b/.test(t) || (/\bstaff\b/.test(t) && /\b(engineer|scientist|designer|researcher|product manager)\b/.test(title(jobTitle)))) return 'lead';
   if (/\b(senior|iii|iv)\b/.test(t)) return 'senior';
   if (/\b(junior|entry level|entry|new grad|graduate|early career|associate)\b/.test(t)) return 'entry';
   return null;
@@ -49,7 +53,7 @@ const COUNTRIES = (() => {
 const CITIES = { US: 'new york city|nyc|new york|san francisco|sf|bay area|los angeles|seattle|chicago|boston|austin|denver|atlanta|mountain view|palo alto|sunnyvale|san jose|menlo park|washington dc', GB: 'london|manchester|edinburgh', DE: 'berlin|munich|hamburg|frankfurt|cologne', FR: 'paris', NL: 'amsterdam', IE: 'dublin', ES: 'madrid|barcelona', PL: 'warsaw|krakow|wroclaw', PT: 'lisbon|porto', IN: 'bangalore|bengaluru|hyderabad|mumbai|pune|chennai|gurgaon|gurugram|noida|new delhi|delhi', CA: 'toronto|vancouver|montreal|ottawa|calgary|waterloo', AU: 'sydney|melbourne|brisbane', JP: 'tokyo|osaka', CN: 'beijing|shanghai|shenzhen', KR: 'seoul', BR: 'sao paulo', MX: 'mexico city|guadalajara', IL: 'tel aviv', CH: 'zurich|geneva', SE: 'stockholm', DK: 'copenhagen', AT: 'vienna', IT: 'milan|rome', SG: 'singapore', PH: 'manila', AR: 'buenos aires', CO: 'bogota' };
 const REGIONS = /\b(emea|apac|latam|europe|european union|eu|asia|africa|middle east|latin america|south america|nordics|dach|benelux)\b/;
 const NICK = [['nyc', 'new york'], ['new york city', 'new york'], ['sf', 'san francisco'], ['la', 'los angeles'], ['bengaluru', 'bangalore']];
-const code = (s) => COUNTRIES.get(fold(s)) || (/^[A-Z]{2}$/.test(s) ? s : null);
+export const code = (s) => COUNTRIES.get(fold(s)) || (/^[A-Z]{2}$/.test(s) ? s : null);
 
 function countriesIn(raw) {
   const t = fold(raw); const out = new Set();
@@ -84,6 +88,7 @@ export function placeFit(job, s) {
     return [...theirs].some((c) => mine.has(c)) ? 'yes' : theirs.size && !/^(na|n a)$/.test(text) ? 'no' : 'unsure';
   }
   if (inPlace(raw, s.places)) return 'yes';
+  if (job.local && !countriesIn(raw).size) return 'unsure'; // an employer found for this person often writes only the name of a school or a ward
   return !text || /^(\d+ locations?|multiple locations?|various|flexible|hybrid|on ?site|n a|na|tbd)$/.test(text) || s.countries.some((c) => COUNTRIES.get(text) === code(c)) ? 'unsure' : 'no';
 }
 function inPlace(raw, places) {
@@ -119,10 +124,10 @@ export function yearsWorked(profile, now = new Date()) {
 
 // Why a job is out, or null if it stays.
 export function ruleOut(job, s, now = Date.now()) {
-  if (!titleFit(job.title, s.titles)) return 'title';
+  if (!job.picked && !titleFit(job.title, s.titles)) return 'title';
   const t = title(job.title);
   if (s.not_titles.some((x) => has(t, title(x)))) return 'a word in the title you skip';
-  const level = levelOf(job.title); if (s.levels.length && level && !s.levels.includes(level)) return `level (${level})`;
+  const level = job.level || levelOf(job.title, s.titles); if (s.levels.length && level && !s.levels.includes(level)) return `level (${level})`;
   if (s.not_companies.some((x) => company(x) === company(job.company))) return 'a company you skip';
   if (placeFit(job, s) === 'no') return 'place';
   if (s.posted_within_days && job.posted && now - job.posted > s.posted_within_days * 864e5) return 'too old';
@@ -136,7 +141,7 @@ export function ruleOut(job, s, now = Date.now()) {
 export function score(job, s, years = null, now = Date.now()) {
   const why = []; let got = 0; let out = 0; let minus = 0;
   const part = (weight, share, note) => { got += weight * share; out += weight; if (note) why.push(note); };
-  const tf = titleFit(job.title, s.titles); part(45, tf, tf === 1 ? 'title matches' : 'title has all the words');
+  const tf = titleFit(job.title, s.titles); part(45, tf || 0.75, tf === 1 ? 'title matches' : tf ? 'title has all the words' : 'your AI picked it');
   if (s.skills.length) {
     if (job.description) {
       const d = fold(job.description); const hit = s.skills.filter((x) => fold(x) && has(d, fold(x)));

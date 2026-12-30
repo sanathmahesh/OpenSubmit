@@ -32,8 +32,12 @@ opensubmit update             get the newest version
 
 Finding jobs:
 opensubmit search             show or change what you're looking for
+opensubmit search "night shift warehouse work near Tulsa, OK"
+                              the same in your own words, with a model on this computer
 opensubmit find               look through every job board (--minutes 20 to stop early)
 opensubmit jobs               the best matches so far (--limit 50)
+opensubmit judge              have a model on this computer read the best ones and say how well they fit
+opensubmit source             add a free key for Adzuna or USAJOBS, which cover more kinds of work
 opensubmit alerts             the LinkedIn job alerts to turn on for your search
 opensubmit add <file>         add jobs from a saved LinkedIn alert email or a list of links
 opensubmit batch              what was applied to, and what is waiting for you
@@ -110,8 +114,9 @@ const run = async () => {
     const { applyLocally } = await import('./local.js');
     return person((ask) => applyLocally(arg, { say, ask, model: option('model'), url: option('url') }));
   }
-  if (['search', 'find', 'jobs', 'alerts', 'add', 'batch'].includes(cmd)) {
+  if (['search', 'find', 'jobs', 'judge', 'source', 'alerts', 'add', 'batch'].includes(cmd)) {
     const { jobsCli } = await import('./jobs/cli.js');
+    if (['search', 'source'].includes(cmd) && process.stdin.isTTY) return person((ask) => jobsCli(cmd, args, say, ask));
     if (cmd !== 'batch' || args[0] !== 'run') return jobsCli(cmd, args, say);
     if (!process.stdin.isTTY) throw new Error('"batch run" asks you questions, so run it yourself in a terminal.');
     await useChrome();

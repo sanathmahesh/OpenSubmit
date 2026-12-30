@@ -14,6 +14,8 @@ if (!fs.existsSync(path.join(from, 'employers/boards'))) { console.error('That f
 const SKIP = new Set(['rippling', 'bamboohr', 'icims', 'ukg', 'ultipro']);
 // Sites that list jobs from many employers, or one very large employer, through an open feed.
 const FEEDS = ['remoteok', 'remotive', 'weworkremotely', 'himalayas', 'hackernews', 'arbeitnow', 'jobicy', 'workingnomads', 'jobspresso', 'nodesk', '4dayweek', 'pythonorg', 'a16z-speedrun-talent', 'startup-jobs', 'cryptocurrencyjobs', 'larajobs', 'amazon', 'tiktok', 'goldman', 'epam', 'ibm', 'atlassian'];
+// Job systems that are not in the employer list, but that a school, hospital, shop or truck company found on the web may use.
+const MORE = ['neogov', 'schoolspring', 'applitrack', 'redrover', 'tenstreet', 'harri', 'careerplug', 'higherme', 'hireclick', 'applicantstack', 'workstream', 'jobvite', 'taleobe', 'adp-workforcenow', 'radancy', 'hirehive', 'careerpuck', 'dover', 'gem', 'polymer', 'successfactors-classic'];
 
 const rows = []; const systems = new Set();
 for (const ats of fs.readdirSync(path.join(from, 'employers/boards')).sort()) {
@@ -29,7 +31,7 @@ for (const ats of fs.readdirSync(path.join(from, 'employers/boards')).sort()) {
 }
 
 fs.rmSync(to, { recursive: true, force: true });
-const seen = new Set(); const todo = [...systems, ...FEEDS].map((n) => `providers/${n}.mjs`).concat('lib/linkedin-import.mjs', 'web/src/lib/cli-launch.mjs');
+const seen = new Set(); const todo = [...systems, ...FEEDS, ...MORE].map((n) => `providers/${n}.mjs`).concat('lib/linkedin-import.mjs', 'liveness-core.mjs', 'posting-guard.mjs', 'web/src/lib/cli-launch.mjs'); // reads alert emails, tells a closed posting from an open one, takes hidden text out of a posting, starts an AI program on Windows
 while (todo.length) {
   const f = path.normalize(todo.pop());
   if (seen.has(f)) continue;
@@ -56,6 +58,7 @@ for (const f of ['templates/cv-template.jake.html', 'templates/cover-letter-temp
   fs.copyFileSync(path.join(from, f), path.join(to, f));
 }
 fs.writeFileSync(path.join(to, 'boards.tsv.gz'), zlib.gzipSync(rows.join('\n'), { level: 9 }));
+fs.copyFileSync(path.join(from, 'tracker-aliases.json'), path.join(to, 'tracker-aliases.json')); // liveness-core.mjs reads it when it loads
 fs.copyFileSync(path.join(from, 'LICENSE'), path.join(to, 'LICENSE'));
 fs.copyFileSync(path.join(from, 'employers/LICENSE'), path.join(to, 'BOARDS-LICENSE'));
 fs.copyFileSync(path.join(from, 'employers/THIRD_PARTY_NOTICES.md'), path.join(to, 'BOARDS-THIRD-PARTY-NOTICES.md'));
@@ -74,6 +77,8 @@ Copied from https://github.com/career-ops-hq/career-ops at commit \`${commit}\` 
 
 - The code is under the MIT license in \`LICENSE\`.
 - \`boards.tsv.gz\` is the Employer registry by the career-ops contributors, CC BY 4.0, https://github.com/career-ops-hq/career-ops. See \`BOARDS-LICENSE\` and \`BOARDS-THIRD-PARTY-NOTICES.md\`.
+
+\`posting-guard.mjs\` is career-ops' port of \`posting_guard.py\` from https://github.com/MadsLorentzen/ai-job-search, also MIT. The search steps in \`src/jobs/task.js\` are adapted from career-ops' \`modes/titles.md\`, \`modes/scan.md\` and \`modes/_shared.md\`.
 
 Changes: only the readers and page designs OpenSubmit uses are here, and cli-launch.mjs, which starts an AI program safely on Windows. The employer list keeps the job system, address and name of each board, without retired boards or boards on ${[...SKIP].join(', ')}. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The application statuses in \`templates/states.json\` are \`templates/states.yml\`, kept as JSON. The hosted career-ops job map is not used.
 `);

@@ -5,8 +5,10 @@ import fs from 'node:fs';
 import { cleanPath } from '../resume.js';
 import { loadProfile } from '../store.js';
 import { change, lock, read, write } from './files.js';
-import { company, placeFit, ruleOut, sameTitle, score, titleFit, yearsWorked } from './match.js';
-import { GAPS, boards, boardsOf, feeds, jobsFromText, jobsWithoutLinks, neverOpen, readBoard, readPosting, urlKey } from './sources.js';
+import { company, fold, placeFit, ruleOut, sameTitle, score, titleFit, yearsWorked } from './match.js';
+import { checkLink } from '../safety.js';
+import { covered } from './extra.js';
+import { allBoards, boardsOf, clean, gaps, jobsFromText, jobsWithoutLinks, neverOpen, readBoard, readPosting, urlKey } from './sources.js';
 import { loadSearch, need } from './search.js';
 import { alertsGap } from './alerts.js';
 
@@ -15,7 +17,7 @@ const AGAIN = 20 * HOUR; // a board is read once a day
 const SOON = HOUR; // a board that failed gets another try
 const DEAD = 14 * 24 * HOUR; // a board that no longer exists is tried again after two weeks
 // Boards read at the same time on each job system. Systems that answer from one address get fewer.
-const LANES = { paylocity: 2, join: 2, ashby: 4, lever: 3, smartrecruiters: 4, workable: 2, workday: 4, 'adp-myjobs': 2, 'zoho-recruit': 3 };
+const LANES = { adzuna: 1, usajobs: 1, paylocity: 2, join: 2, ashby: 4, lever: 3, smartrecruiters: 4, workable: 2, workday: 4, 'adp-myjobs': 2, 'zoho-recruit': 3 };
 const TIMEOUT = 90000;
 const GIVE_UP = 8; // refusals or dead connections in a row before a job system is left alone
 const waitFor = (r) => (r.why === 'gone' ? DEAD : r.ok ? AGAIN : SOON);
@@ -34,7 +36,7 @@ export function mergeJobs(list, found, now = Date.now()) {
   for (const j of Object.values(list)) if (nameKey(j)) byName.set(nameKey(j), [...(byName.get(nameKey(j)) || []), j]);
   let added = 0;
   for (const f of found) {
-    const { source, ...job } = f;
+    const { source, ...job } = f; if (job.description) job.description = clean(job.description);
     let old = byKey.get(urlKey(job.url));
     if (!old && nameKey(job)) {
       const twins = (byName.get(nameKey(job)) || []).filter((j) => !(j.direct && job.direct) && j.title && sameTitle(j.title, job.title) && placesMeet(j.location, job.location));
@@ -70,7 +72,7 @@ export const isSearching = () => Boolean(running);
 export const stopSearch = () => { if (running) running.stop = true; return running?.done; };
 
 // Starts a pass, or joins the one that is going. done resolves with the coverage.
-export function startSearch({ minutes = Infinity, all = [...feeds(need()), ...boards()], reader = readBoard, opener = readPosting, say = () => {} } = {}) {
+export function startSearch({ minutes = Infinity, all = allBoards(need()), reader = readBoard, opener = readPosting, say = () => {} } = {}) {
   if (running) return running;
   const s = need();
   const free = lock('search');
@@ -84,12 +86,15 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
   const end = run.started + minutes * 60000;
   const sig = sameSearch(s);
   let log = read('checked.json', { sig, boards: {} });
-  if (log.sig !== sig) log = { sig, boards: Object.fromEntries(Object.entries(log.boards).filter(([, b]) => b.why === 'gone')) }; // new titles, so every live board counts again
+  // Dropping a title, or adding a narrower one, misses nothing on the boards already read.
+  if (log.sig !== sig && covered(log.titles, s.titles)) log.sig = sig;
+  log.titles = s.titles;
+  if (log.sig !== sig) log = { sig, titles: s.titles, boards: Object.fromEntries(Object.entries(log.boards).filter(([, b]) => b.why === 'gone')) }; // new titles, so every live board counts again
   const due = (b) => { const r = log.boards[b.url]; return !r || Date.now() - r.at > waitFor(r); };
   const first = new Set(s.first_companies.map(company));
-  const rank = (b) => { const r = log.boards[b.url]; return first.has(company(b.name)) ? 0 : r?.fit ? 1 : !r ? 2 : 3; };
+  const rank = (b) => { const r = log.boards[b.url]; return first.has(company(b.name)) || b.mine ? 0 : r?.fit ? 1 : !r ? 2 : 3; };
   const lanes = {};
-  for (const b of all) if (due(b)) (lanes[b.feed ? 'feeds' : b.system] ||= []).push(b);
+  for (const b of all) if (due(b)) (lanes[b.lane || (b.feed ? 'feeds' : b.system)] ||= []).push(b);
   for (const l of Object.values(lanes)) l.sort((a, b) => rank(a) - rank(b) || (log.boards[a.url]?.at || 0) - (log.boards[b.url]?.at || 0));
 
   let found = []; let shut = []; const refused = {};
@@ -117,7 +122,8 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
             const fit = r.jobs.filter((j) => titleFit(j.title, s.titles) > 0);
             Object.assign(rec, { ok: 1, n: r.jobs.length, ...(fit.length ? { fit: fit.length } : {}), ...(r.partial ? { partial: 1 } : {}) });
             found.push(...fit);
-            if (!r.partial && !b.feed) shut.push({ board: b.url, keys: new Set(r.jobs.map((j) => urlKey(j.url))) });
+            // One empty answer can be a hiccup, so jobs are only closed on the second.
+            if (!r.partial && !b.feed && (r.jobs.length || log.boards[b.url]?.n === 0)) shut.push({ board: b.url, keys: new Set(r.jobs.map((j) => urlKey(j.url))) });
             refused[lane] = 0;
           } catch (e) { rec.why = reason(e); refused[lane] = ['refused', 'could not connect'].includes(rec.why) ? (refused[lane] || 0) + 1 : 0; }
           log.boards[b.url] = rec; run.checked++;
@@ -138,27 +144,45 @@ export async function readBest({ limit = 60, opener = readPosting, stop = () => 
   const todo = ranked().filter((j) => !j.description && !j.read_at).slice(0, limit);
   for (let i = 0; i < todo.length && !stop(); i += 4) await Promise.all(todo.slice(i, i + 4).map((j) => fillIn(j.id, opener)));
 }
+// The bare words of a page only count as a description if they name the job. Some pages show a list or a login instead.
+const checkWords = (p, title) => { if (p?.page_words) { delete p.page_words; if (title && !fold(p.description).includes(fold(title).split(' ').slice(0, 4).join(' '))) delete p.description; } return p; };
 export async function fillIn(id, opener = readPosting) {
   const job = read('jobs.json', {})[id];
-  let p = null; try { p = job && await opener(job.url); } catch (e) { if (reason(e) === 'gone') p = { closed: true }; }
+  let p = null; try { p = job && checkWords(await opener(job.url), job.title); } catch (e) { if (reason(e) === 'gone') p = { closed: true }; }
   return change('jobs.json', {}, (list) => {
     const j = list[id]; if (!j) return null;
     j.read_at = Date.now();
-    if (p) { const { closed, ...rest } = p; for (const [k, v] of Object.entries(rest)) if (v && !j[k]) j[k] = v; if (closed) j.closed = Date.now(); }
+    if (p?.url) { // a short link, now that we know where it goes
+      const { url } = p; delete p.url;
+      if (neverOpen(url) || checkLink(url).url === undefined) p = null; else { j.url = url; j.urls = [...new Set([...(j.urls || []), url])]; j.direct = true; }
+    }
+    if (p) { const { closed, ...rest } = p; if (rest.description) rest.description = clean(rest.description); for (const [k, v] of Object.entries(rest)) if (v && !j[k]) j[k] = v; if (closed) j.closed = Date.now(); }
     return j;
   });
 }
 
+// What the person's AI thought of a job counts more than the score worked out here, until the person wants something else.
+const wishOf = (s) => crypto.createHash('sha1').update(JSON.stringify([s.wish, s.places, s.remote, s.levels, s.skills, s.years, s.min_salary])).digest('hex').slice(0, 12);
+const judged = (j, sig) => (j.fit?.for === sig ? { score: j.fit.score, why: [j.fit.why], judged: true } : {});
+export function judgeJobs({ jobs }) {
+  const search = need(); const sig = wishOf(search); const unknown = []; let saved = 0;
+  change('jobs.json', {}, (list) => {
+    for (const { id, fit, why } of jobs) { if (!list[id]) { unknown.push(id); continue; } list[id].fit = { score: Math.round(Math.max(0, Math.min(100, fit))), why: String(why || '').slice(0, 300), for: sig }; saved++; }
+  });
+  const all = ranked({ search });
+  return { saved, ...(unknown.length ? { not_on_the_list: unknown } : {}), good: all.filter((j) => j.judged && j.score >= search.match_threshold).length, not_judged_yet: all.filter((j) => !j.judged).length };
+}
+
 // The list as the person should see it: everything that fits, best first.
 export function ranked({ search = need(), list = read('jobs.json', {}), now = Date.now() } = {}) {
-  const years = yearsWorked(loadProfile());
-  return Object.values(list).filter((j) => !j.closed && !ruleOut(j, search, now)).map((j) => ({ ...j, ...score(j, search, years, now), place: placeFit(j, search) })).sort((a, b) => b.score - a.score || (b.posted || 0) - (a.posted || 0));
+  const years = yearsWorked(loadProfile()); const sig = wishOf(search);
+  return Object.values(list).filter((j) => !j.closed && !ruleOut(j, search, now)).map((j) => ({ ...j, ...score(j, search, years, now), ...judged(j, sig), place: placeFit(j, search) })).sort((a, b) => b.score - a.score || (b.posted || 0) - (a.posted || 0));
 }
 
 // What was checked, what failed and what is still to do, source by source. Nothing is left out quietly.
-export function coverage(all = [...feeds(need()), ...boards()]) {
+export function coverage(all = allBoards(need())) {
   const log = read('checked.json', { boards: {} }); const last = read('coverage.json', { stopped: [] });
-  const fresh = log.sig === sameSearch(need()); const by = {};
+  const s = need(); const fresh = log.sig === sameSearch(s) || covered(log.titles, s.titles); const by = {};
   for (const b of all) {
     const key = b.feed ? b.name : b.system; const c = by[key] ||= { source: key, boards: 0, checked: 0, left: 0, failed: 0, closed_boards: 0, partly_read: 0, why: {} };
     const r = fresh ? log.boards[b.url] : undefined; c.boards++;
@@ -171,7 +195,7 @@ export function coverage(all = [...feeds(need()), ...boards()]) {
     return { ...Object.fromEntries(Object.entries(c).filter(([k, v]) => k !== 'why' && (v || ['boards', 'checked', 'left'].includes(k)))), ...(why ? { why } : {}), ...(last.stopped.includes(c.source) ? { stopped: 'it kept refusing or could not be reached, so it was left alone until the next search' } : {}) };
   }).sort((a, b) => b.boards - a.boards);
   const sum = (k) => sources.reduce((n, x) => n + (x[k] || 0), 0);
-  return { boards: sum('boards'), checked: sum('checked'), left: sum('left'), failed: sum('failed'), closed_boards: sum('closed_boards'), sources, not_covered: [alertsGap(), ...GAPS] };
+  return { boards: sum('boards'), checked: sum('checked'), left: sum('left'), failed: sum('failed'), closed_boards: sum('closed_boards'), sources, not_covered: [alertsGap(), ...gaps(s)] };
 }
 
 // Adds jobs from a pasted LinkedIn alert email or from links, then looks for each one on the employer's own board.
@@ -188,7 +212,7 @@ export async function addFromText(text, { reader = readBoard, opener = readPosti
   }
   const lost = missing.length ? { no_link: missing, message: "The email lost its links when it was copied, and the jobs under no_link were not found on the employer's own board. To keep them, save the email as a file and add that." } : {};
   if (!got.length) return { added: 0, ...(missing.length ? lost : { message: 'No jobs found in that text. If it is a LinkedIn alert, save the email as a file and add that: copying can lose its links.' }) };
-  for (const j of got) if (!j.title && !neverOpen(j.url)) { try { const { closed, ...p } = (await opener(j.url)) || {}; Object.assign(j, Object.fromEntries(Object.entries(p).filter(([, v]) => v))); if (closed) j.shut = true; } catch { /* the link itself is still worth keeping */ } }
+  for (const j of got) if (!j.title && !neverOpen(j.url)) { try { const { closed, ...p } = checkWords(await opener(j.url), j.title) || {}; Object.assign(j, Object.fromEntries(Object.entries(p).filter(([, v]) => v))); if (closed) j.shut = true; } catch { /* the link itself is still worth keeping */ } }
   const direct = await findDirect(got, { reader, look });
   const ids = change('jobs.json', {}, (list) => {
     mergeJobs(list, [...direct, ...got.map(({ shut, ...j }) => j)]);
@@ -197,6 +221,32 @@ export async function addFromText(text, { reader = readBoard, opener = readPosti
   });
   const list = read('jobs.json', {}); const s = loadSearch();
   return { added: new Set(ids).size, ...lost, jobs: [...new Set(ids)].map((id) => { const j = list[id]; const out = s?.titles.length && j.title ? ruleOut(j, s) : null; return { id, title: j.title || 'unknown', company: j.company, url: j.url, ...(j.closed ? { closed: true } : {}), ...(out ? { does_not_fit: out } : {}), ...(j.direct ? {} : { open_yourself: true }) }; }) };
+}
+// Openings the person's AI found on the web by itself. Each page is opened to see that it is real and still there.
+const RELISTS = /(^|\.)(simplyhired|talent|jooble|jobrapido|careerjet|adzuna|monster|careerbuilder|snagajob|lensa|jobleads|learn4good|jora|recruit)\.[a-z.]+$/i;
+export async function addFound(jobs, { opener = readPosting } = {}) {
+  const good = []; const refused = [];
+  for (let i = 0; i < jobs.length; i += 4) {
+    await Promise.all(jobs.slice(i, i + 4).map(async (job) => {
+      const say = (why) => refused.push({ url: job.url, why });
+      const link = checkLink(job.url); if (!link.url) return say(link.why);
+      const mayOpen = !neverOpen(link.url); let p = {}; let note;
+      if (mayOpen) try { p = checkWords(await opener(link.url), job.title) || {}; } catch (e) { if (reason(e) === 'gone') return say('this page does not exist'); note = `could not be opened here (${reason(e)})`; }
+      if (p.closed) return say('this job is closed');
+      const direct = mayOpen && !RELISTS.test(new URL(link.url).hostname);
+      good.push({ note, url: link.url, title: (p.title || job.title).trim(), company: p.company || job.company, location: p.location || job.place || '', workplace: p.workplace, posted: p.posted, description: p.description || job.description, source: 'the web, by your AI', board: 'web', direct, picked: true, read_at: Date.now() });
+    }));
+  }
+  const ids = change('jobs.json', {}, (list) => {
+    mergeJobs(list, good.map(({ note, ...j }) => j));
+    const byKey = new Map(Object.values(list).flatMap((j) => j.urls.map((u) => [urlKey(u), j])));
+    return good.map((g) => { const e = byKey.get(urlKey(g.url)); e.picked = true; return e.id; });
+  });
+  const list = read('jobs.json', {}); const s = loadSearch();
+  return {
+    added: new Set(ids).size, ...(refused.length ? { refused } : {}),
+    jobs: good.map((g, i) => { const j = list[ids[i]]; const out = s?.titles.length ? ruleOut(j, s) : null; return { id: j.id, title: j.title, ...(out ? { does_not_fit: out } : {}), ...(g.note ? { not_checked: g.note } : {}), ...(j.description ? {} : { no_description: true }), ...(j.direct ? {} : { open_yourself: true }) }; }),
+  };
 }
 async function findDirect(jobs, { reader, look }) {
   const out = []; const seen = new Map();
