@@ -93,7 +93,7 @@ The job readers and the employer list come from [career-ops](https://github.com/
 
 ## What it won't do
 
-- **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
+- **Press Submit**, unless you switch that on. Setup asks you once, and you can change it later with `~/.opensubmit/opensubmit auto-submit on` or `off`. Only you can switch it on, by typing `yes` in a terminal. Even then it stops if anything is blank, wrong or needs you.
 - **Show a password to your AI.** Each Workday account gets its own random password, kept in your computer's keychain and typed only on that company's site.
 - **Ask for a sign-in code.** Those, and CAPTCHAs, are yours to do.
 - **Get past a CAPTCHA.** It hands it to you.
