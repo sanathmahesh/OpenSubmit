@@ -18,6 +18,7 @@ opensubmit apply <job link>   apply with a model on this computer (Ollama, LM St
                               --model <name>  --url <http://localhost:11434/v1>
 opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
+opensubmit answers            your saved visa, salary and personal answers
 opensubmit log                what you applied to, and what looks off
 opensubmit auto-submit on     let it press Submit when everything checks out
 opensubmit update             get the newest version`;
@@ -61,6 +62,11 @@ const run = async () => {
     if (r.problems.length) say(`\nNeeds fixing:\n- ${r.problems.join('\n- ')}`);
     if (r.not_in_resume.length) say(`\nNot found in your resume, so check these:\n- ${r.not_in_resume.join('\n- ')}`);
     return;
+  }
+  if (cmd === 'answers') {
+    if (!process.stdin.isTTY) { process.exitCode = 1; return say('Only you can answer these. Run this yourself in a terminal.'); }
+    const { askStanding } = await import('./setup.js');
+    return say(await person((ask) => askStanding(say, ask)) ? '\nSaved.' : 'This version cannot save these yet. Run "opensubmit update".');
   }
   if (cmd === 'fill' && arg) {
     await useChrome();

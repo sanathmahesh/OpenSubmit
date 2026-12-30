@@ -71,3 +71,17 @@ test('only a person at a terminal can switch auto-submit on', () => {
   assert.match(go('auto-submit').stdout, /Auto-submit is off/);
   assert.ok(!fs.existsSync(path.join(process.env.OPENSUBMIT_HOME, 'config.json')));
 });
+
+test('visa and personal questions: saved once, skippable, and only real choices count', { skip: !fs.existsSync(new URL('../src/standing.js', import.meta.url)) && 'src/standing.js is not here yet' }, async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'opensubmit-standing-'));
+  const before = process.env.OPENSUBMIT_HOME; process.env.OPENSUBMIT_HOME = home;
+  try {
+    const { askStanding } = await import('../src/setup.js');
+    const { loadStanding, QUESTIONS } = await import('../src/standing.js');
+    const go = async (replies) => { let q; await askStanding((l) => { q = QUESTIONS.find((x) => l.trim() === x.ask) || q; }, async () => (replies[q.key] || []).shift() || ''); };
+    await go({ country: ['United States'], sponsorship: ['maybe', '2'], gender: ['woman'] });
+    assert.deepEqual(loadStanding(), { country: 'United States', sponsorship: 'No', gender: 'Woman' }); // the rest were skipped
+    await go({ gender: ['clear'] });
+    assert.deepEqual(loadStanding(), { country: 'United States', sponsorship: 'No' });
+  } finally { if (before === undefined) delete process.env.OPENSUBMIT_HOME; else process.env.OPENSUBMIT_HOME = before; fs.rmSync(home, { recursive: true, force: true }); }
+});
