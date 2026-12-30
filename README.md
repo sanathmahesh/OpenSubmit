@@ -2,54 +2,134 @@
 
 **Bring your own AI. It applies to jobs for you.** Nobody should have to type their resume twice.
 
-You give your AI a job link. OpenSubmit opens it in Chrome on your computer, fills in what it knows from your profile, lets your AI answer the rest, and re-reads every box. You press Submit.
+![OpenSubmit filling in a job application by itself](docs/demo.gif)
 
-> Early version. It passes its tests on a fake Workday form. It has not been tested on real job sites yet.
+*This is a practice form that behaves like Workday, with a made-up person. No real company was sent anything.*
 
-## Set up
+You give your AI a job link. OpenSubmit opens it in Chrome on your computer, fills in what it knows from your resume, has your AI answer the rest, and reads every box back to check it. You look it over and press Submit.
 
-You need Node 20 or newer, and Google Chrome.
+It's free, and it uses the AI you already have: Claude Code, Codex, or a model running on your own computer.
+
+> **Early version.** It works on practice forms. See [what has been tested](#what-has-been-tested) before you rely on it.
+
+## Install
+
+You need two things first:
+
+- [Node.js](https://nodejs.org) 22 or newer (pick the "LTS" download)
+- [Google Chrome](https://www.google.com/chrome)
+
+Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:
 
 ```
+npx https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz setup
+```
+
+If it asks "Ok to proceed?", type `y`. Setup checks Chrome, connects OpenSubmit to Claude Code and Codex if you have them, and asks for your resume. To update later, run `~/.opensubmit/opensubmit update`.
+
+<details>
+<summary>Or install from a copy of the code</summary>
+
+```
+git clone https://github.com/sanathmahesh/OpenSubmit.git
+cd OpenSubmit
 npm install
-node src/cli.js init
+node src/cli.js setup
 ```
 
-Fill in `~/.opensubmit/profile.json`, or ask your AI to do it from your resume.
+Keep the folder: your AI runs OpenSubmit from there.
+</details>
 
-Connect your AI (use the full path to this folder):
+OpenSubmit is not on npm yet, so `npx opensubmit` won't work.
+
+## Use it
+
+### With Claude Code or Codex
+
+Open a new terminal, start `claude` or `codex`, and say:
+
+1. **"Set up my OpenSubmit profile from my resume."** It shows you what it found and points out anything that isn't in your resume. Nothing is saved until you say it's right.
+2. **"Use OpenSubmit to apply to this job: (link)"**
+
+It will stop and ask you about things only you should answer, like visas and salary. If the company wants an account, you sign in yourself in the Chrome window.
+
+### With a model on your own computer
+
+Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp with a model loaded, then run:
 
 ```
-claude mcp add opensubmit -- node /full/path/to/opensubmit/src/cli.js mcp
-codex mcp add opensubmit -- node /full/path/to/opensubmit/src/cli.js mcp
+~/.opensubmit/opensubmit apply "https://the-job-link"
 ```
 
-Then say: "Apply to this job: <link>"
+It makes your profile from your resume the first time. You see the model's answers before they go into the form, and questions about visas, salary or personal details never go to the model. If you have several models, choose one with `--model name`. Bigger models make fewer mistakes.
+
+### With another AI app
+
+Any app that supports MCP can use it. Setup prints the lines to add to the app's settings.
+
+### With no AI
+
+`~/.opensubmit/opensubmit fill "https://the-job-link"` fills in the basics from your profile and leaves the rest to you.
 
 ## What it won't do
 
-- Press Submit, unless you run `node src/cli.js auto-submit on`
-- Type your password, or get past a CAPTCHA
-- Answer visa, background check, salary, relocation or personal questions without asking you
-- Pick something "close enough" from a list
+- **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
+- **Ask for or type a password** or a sign-in code.
+- **Get past a CAPTCHA.** It hands it to you.
+- **Answer for you** on visas, background checks, salary, relocation, consent, gender, race, disability or veteran status.
+- **Pick something "close enough"** when a list doesn't have the right choice. It leaves the box blank and tells you.
 
-## See what you sent
+AI can still get things wrong. Read the whole application before you press Submit.
 
-`node src/cli.js log` lists your applications and points out anything that looks off. Everything is in `~/.opensubmit` on your computer.
+## Your files stay with you
 
-## Where things are
+Everything is in one folder on your computer, `.opensubmit` in your home folder:
 
-- `src/scan.js` reads the page and turns it into a list of questions
-- `src/harness.js` clicks, types and double-checks
-- `src/rules.js` decides which questions only you can answer
-- `src/store.js` keeps your profile and the log
-- `src/server.js` connects to your AI (MCP)
-- `test/fake-workday.js` is the pretend site that misbehaves like the real one
+| What | Where |
+| --- | --- |
+| Your profile | `profile.json` |
+| Answers to ordinary questions, so you aren't asked twice | `answers.json` |
+| Every application: questions, answers, who answered, and a picture | `applications/` |
+| Chrome's sign-ins for job sites | `browser/` |
 
-Run the tests with `npm test`. If Chrome isn't in the usual place, set `OPENSUBMIT_CHROME` to its path.
+OpenSubmit has no server and sends us nothing. If you use Claude Code or Codex, that AI sees your resume, profile and the questions, the same as anything else you show it. With a local model they stay on your computer.
+
+Answers about gender, race, disability and veteran status are left out of the log and blacked out in the pictures. The rest is private too, so don't share this folder or post pictures from it.
+
+To see what you've applied to and anything that looks off:
+
+```
+~/.opensubmit/opensubmit log
+```
+
+## If something goes wrong
+
+| Problem | Try this |
+| --- | --- |
+| `npx` or `node` is not found | Install [Node.js](https://nodejs.org), then open a new terminal |
+| Your AI doesn't know about OpenSubmit | Close it and start it again. If that doesn't help, run setup again |
+| Chrome is missing or won't open | Install Chrome, or set `OPENSUBMIT_CHROME` to the full path of the Chrome program |
+| Chrome won't open a second time | Close the Chrome window OpenSubmit opened earlier. Only one can run at a time |
+| Your resume has no readable text | It's probably a scan. Export it as a PDF from Word or Google Docs |
+| "No local model is running" | Start Ollama or LM Studio and load a model first |
+| A form fills in wrong | Fix the box yourself in Chrome, then [tell us about it](https://github.com/sanathmahesh/OpenSubmit/issues/new/choose) without your real answers |
+
+To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remove opensubmit`, then delete the `.opensubmit` folder. That deletes your profile and your log too.
+
+## What has been tested
+
+| What | Tested? |
+| --- | --- |
+| Filling a whole practice form that copies Workday's quirks | Yes, by automatic tests |
+| Stopping before Submit when something is off | Yes, on the practice form |
+| Reading PDF and Word resumes | Yes, on a made-up resume |
+| Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made a few mistakes, and the checks caught some of them, so read it before you save |
+| A whole application through Claude Code, Codex or a local model | Not yet |
+| Sending a real application | Not yet |
+| Windows | Not yet |
 
 ## Help out
 
-Found a form it can't handle? Copy what went wrong into `test/fake-workday.js`, make the test fail, then fix it. Never include anyone's real answers.
+The most useful thing you can do is [report a form it can't handle](https://github.com/sanathmahesh/OpenSubmit/issues/new/choose). To fix one, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-MIT license.
+[MIT license](LICENSE)

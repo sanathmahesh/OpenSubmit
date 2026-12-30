@@ -46,7 +46,9 @@ export function scanPage(arg = {}) {
     if (el.dataset.osSection) return el.dataset.osSection;
     for (let p = el.parentElement; p; p = p.parentElement) {
       if (p.getAttribute('role') !== 'group') continue;
-      const h = p.querySelector(':scope > h2, :scope > h3, :scope > h4, :scope > h5');
+      // On real Workday the heading sits a few boxes deep, and is only tied to its group by id.
+      const by = document.getElementById(p.getAttribute('aria-labelledby') || '');
+      const h = by?.matches('h2, h3, h4, h5, h6') ? by : p.querySelector(':scope > h2, :scope > h3, :scope > h4, :scope > h5');
       const name = byIds(p.getAttribute('aria-labelledby')) || (h && h.innerText) || '';
       if (h && clean(name)) return clean(name);
     }
@@ -75,7 +77,7 @@ export function scanPage(arg = {}) {
   const searchBox = (input) => {
     let b = input.parentElement;
     for (let p = b; p && p !== document.body; p = p.parentElement) {
-      if (p.querySelectorAll('input[placeholder="Search"], input[role="combobox"]').length > 1) break;
+      if (p.querySelectorAll('input[placeholder="Search"], input[role="combobox"], input[data-uxi-widget-type="selectinput"]').length > 1) break;
       b = p;
       if (p.matches('[data-automation-id^="formField"]')) break;
     }
@@ -105,15 +107,16 @@ export function scanPage(arg = {}) {
     if (type === 'file') {
       add(el, 'file', clean(labelOf(el)).replace(/^(drop files here|select files?)$/i, '') || sectionOf(el) || 'Upload');
       const f = fields.at(-1);
+      if (f && /[*✱]\s*$/.test(labelOf(el).trim())) f.required = true;
       const zone = el.closest('[role="group"]') || el.parentElement;
       if (f) f.value = 'osValue' in el.dataset ? el.dataset.osValue : (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
       continue;
     }
 
     if (el.getAttribute('role') === 'spinbutton') {
-      let g = el.parentElement;
+      let g = el.closest('[data-automation-id^="formField"], fieldset, .field') || el.parentElement;
       while (g.parentElement && g.parentElement.querySelectorAll('[role="spinbutton"]').length === g.querySelectorAll('[role="spinbutton"]').length && !g.matches('[data-automation-id^="formField"], fieldset, .field')) g = g.parentElement;
-      if (doneGroups.has(g) || !shown(el)) continue;
+      if (doneGroups.has(g) || !shown(g) || trap(g)) continue; // Workday's month and year boxes measure 0 by 0, so look at the box around them
       doneGroups.add(g);
       const parts = [...g.querySelectorAll('[role="spinbutton"]')];
       const names = parts.map((p) => p.getAttribute('aria-label') || '');
@@ -138,7 +141,7 @@ export function scanPage(arg = {}) {
         if (doneGroups.has(key)) continue;
         doneGroups.add(key);
         const opts = peers.map((p) => clean(labelOf(p)));
-        const outer = g ? groupLabel(g) || (formField(g) && groupLabel(formField(g))) : '';
+        const outer = g ? groupLabel(g) || (g.parentElement && formField(g.parentElement) && groupLabel(formField(g.parentElement))) : '';
         add(peers[0], type === 'radio' ? 'choice' : 'choices', outer || opts.join(' / '), { options: opts, peers });
         const f = fields.at(-1);
         if (f) f.value = peers.filter((p) => p.checked).map((p) => clean(labelOf(p))).join('; ');
@@ -150,7 +153,9 @@ export function scanPage(arg = {}) {
       continue;
     }
 
-    if (!shown(el) || trap(el)) continue;
+    // Workday shrinks the typing area of a search box to nothing once something is chosen, so look at the box around it.
+    const picker = el.closest('[data-automation-id="multiSelectContainer"]');
+    if (picker ? !shown(picker) || trap(picker) : !shown(el) || trap(el)) continue;
 
     if (el.tagName === 'SELECT') {
       add(el, 'select', labelOf(el), { options: [...el.options].filter((o, i) => i || o.value !== '').map((o) => clean(o.text)).filter((t) => t && !/^(select|choose)( one)?\b/i.test(t)) });
@@ -167,10 +172,10 @@ export function scanPage(arg = {}) {
       if (f) { f.value = /^select one/i.test(t) ? '' : t; f.required = f.required || /\*/.test(formField(el)?.innerText.split('\n').slice(0, 2).join(' ') || ''); }
       continue;
     }
-    if (el.placeholder === 'Search' || el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list') {
+    if (picker || el.placeholder === 'Search' || el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list') {
       add(el, 'search', labelOf(el));
       const f = fields.at(-1);
-      if (f) f.value = chosen(el).join('; ') || (el.placeholder === 'Search' ? '' : el.value);
+      if (f) f.value = chosen(el).join('; ') || (picker || el.placeholder === 'Search' ? '' : el.value);
       continue;
     }
     add(el, el.tagName === 'TEXTAREA' ? 'long_text' : 'text', labelOf(el));
@@ -201,6 +206,9 @@ export function scanPage(arg = {}) {
   const errors = [...document.querySelectorAll('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error, [data-os-error]')]
     .filter(shown).map((e) => clean(e.innerText)).filter((t) => t && /error|required|invalid|must|enter|select/i.test(t) && !/page is loaded/i.test(t));
 
+  // Parts of the page may still be on their way, such as the phone boxes on a real Workday page.
+  const loading = [...document.querySelectorAll('[data-automation-id*="loading" i], [aria-busy="true"], [role="progressbar"], [role="status"], span, div')]
+    .some((e) => !e.children.length && /^loading(\.{3}|…)?$/i.test((e.innerText || '').trim()) && box(e).height > 0);
   document.querySelectorAll('[data-opensubmit]').forEach((e) => e.removeAttribute('data-opensubmit'));
   const tag = (el, name) => el.setAttribute('data-opensubmit', `${arg.token || 0}-${name}`); // new token each time, so a copied box is never mistaken for the real one
   if (arg.mark !== undefined) {
@@ -208,6 +216,12 @@ export function scanPage(arg = {}) {
     if (!f) return null;
     if (f.peers) f.peers.forEach((p, i) => tag(p, `opt-${i}`));
     tag(f.el, f.peers ? 'opt-0' : 'field');
+    if (f.type === 'search') { // the little x on the last chosen item, and the box itself in case the typing area is too small to click
+      const b = searchBox(f.el);
+      const x = [...b.querySelectorAll('[data-automation-id="DELETE_charm"]')].at(-1);
+      if (x) tag(x, 'remove');
+      tag(f.el.closest('[data-automation-id="multiselectInputContainer"], [data-automation-id="multiSelectContainer"]') || b, 'box');
+    }
     if (f.type === 'date') {
       let g = f.el.parentElement;
       while (g && g.querySelectorAll('[role="spinbutton"]').length < f.format.split('/').length) g = g.parentElement;
@@ -221,7 +235,7 @@ export function scanPage(arg = {}) {
     tag(b.el, 'button');
   }
   return {
-    url: location.href, title: clean(document.title), step, kind,
+    loading, url: location.href, title: clean(document.title), step, kind,
     heading: clean(document.querySelector('[data-automation-id="jobTitleHeading"], [data-automation-id="jobPostingHeader"], h1, h2')?.innerText),
     fields: fields.map(({ el, peers, ...f }) => f),
     buttons: buttons.map(({ text, section }) => ({ text, section })),
