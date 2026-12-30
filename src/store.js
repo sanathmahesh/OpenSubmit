@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { SECRET } from './signin.js';
 import { isPersonal, needsPerson, norm } from './rules.js';
 
 export const home = () => process.env.OPENSUBMIT_HOME || path.join(os.homedir(), '.opensubmit');
@@ -19,16 +20,23 @@ export const PROFILE_EXAMPLE = {
   education: [{ school: '', degree: '', field: '', gpa: '', from: 'YYYY', to: 'YYYY' }],
 };
 export const loadProfile = () => readJson('profile.json', null);
-export const saveProfile = (p) => writeJson(file('profile.json'), p);
+const secretKey = (v) => v && typeof v === 'object' && Object.entries(v).some(([k, x]) => SECRET.test(k.replace(/_/g, ' ')) || secretKey(x));
+export const saveProfile = (p) => {
+  if (secretKey(p)) throw new Error('The profile can\'t hold a password or code. Leave it out.');
+  writeJson(file('profile.json'), p);
+};
+// Which company accounts exist. Passwords are never in here: they are in the computer's keychain.
+export const loadAccounts = () => readJson('accounts.json', {});
+export const saveAccounts = (a) => writeJson(file('accounts.json'), a);
 
-export const loadConfig = () => ({ auto_submit: false, ...readJson('config.json', {}) });
+export const loadConfig = () => ({ auto_submit: false, auto_login: false, ...readJson('config.json', {}) });
 export const saveConfig = (c) => writeJson(file('config.json'), { ...loadConfig(), ...c });
 
 // Remembers answers to ordinary questions so nobody is asked twice.
 // Sensitive questions are never remembered.
 export const savedAnswer = (f) => (needsPerson(f) ? undefined : readJson('answers.json', {})[norm(f.label)]);
 export const rememberAnswer = (f, value) => {
-  if (needsPerson(f) || value === '' || value == null) return;
+  if (SECRET.test(f.label) || needsPerson(f) || value === '' || value == null) return;
   const a = readJson('answers.json', {});
   a[norm(f.label)] = value;
   writeJson(file('answers.json'), a);

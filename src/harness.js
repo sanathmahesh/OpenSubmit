@@ -4,7 +4,10 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
-import { home, loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
+import { checkLink, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
+import { findSignIn } from './signin.js';
+import { Accounts } from './accounts.js';
+import { loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
 
 const same = (a, b) => norm(a) === norm(b);
 const words = (s) => new Set(norm(s).split(' ').filter(Boolean));
@@ -44,19 +47,24 @@ const matches = (f, w) => {
 };
 
 export class Harness {
-  constructor() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); }
+  constructor({ vault } = {}) { this.accounts = new Accounts(vault); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); }
 
   async browser() {
     if (this.page && !this.page.isClosed()) return this.page;
-    const opts = { headless: process.env.OPENSUBMIT_HEADLESS === '1', viewport: process.env.OPENSUBMIT_HEADLESS === '1' ? { width: 1280, height: 900 } : null };
+    const opts = { ...launchOptions(), headless: process.env.OPENSUBMIT_HEADLESS === '1', viewport: process.env.OPENSUBMIT_HEADLESS === '1' ? { width: 1280, height: 900 } : null };
     if (process.env.OPENSUBMIT_CHROME) opts.executablePath = process.env.OPENSUBMIT_CHROME; else opts.channel = 'chrome';
-    this.ctx = await chromium.launchPersistentContext(path.join(home(), 'browser'), opts);
+    this.ctx = await chromium.launchPersistentContext(lockBrowserFolder(), opts);
     this.page = this.ctx.pages()[0] || (await this.ctx.newPage());
     return this.page;
   }
   async close() { await this.ctx?.close(); this.ctx = this.page = null; }
 
   async scan(arg = {}) {
+    const g = await findSignIn(this.page);
+    if (g) { // the page reader never runs here, so nothing typed on a sign-in page is ever read
+      if (arg.mark !== undefined || arg.markButton) return null;
+      return { url: this.page.url(), title: g.title, heading: g.heading, step: '', kind: g.over || 'login', signin: g, fields: [], buttons: [], errors: [] };
+    }
     if (arg.mark !== undefined || arg.markButton) this.token = (this.token || 0) + 1;
     const s = await this.page.evaluate(scanPage, { ...arg, token: this.token });
     if (s) for (const f of s.fields) { f.step = s.step; if (f.value && isPersonal(f)) f.value.split('; ').forEach((v) => { if (v.length > 3) this.secret.add(v); }); }
@@ -78,14 +86,20 @@ export class Harness {
     return true;
   }
 
-  async open(url) {
+  async open(link) {
+    const ok = checkLink(link);
+    if (!ok.url) return { state: 'unsafe_link', message: `Not opened: ${ok.why}. Tell the user and ask them for the right link.`, questions: [] };
+    const url = cleanUrl(ok.url);
     const done = alreadySubmitted(url);
     if (done) return { state: 'already_applied', message: `You already submitted this one. The record is in ${done.dir}` };
     const maybe = maybeSubmitted(url);
     if (maybe) return { state: 'maybe_applied', message: `Submit was pressed on this one before, but no confirmation was seen. Ask the user to check their email or the company's site. The record is in ${maybe.dir}` };
     await this.browser();
     this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.log = null;
-    await this.page.goto(url, { waitUntil: 'domcontentloaded' });
+    this.url = ok.url; this.signInWhy = null;
+    try { await this.page.goto(ok.url, { waitUntil: 'domcontentloaded' }); } catch (e) { throw new Error(`could not open ${new URL(url).host} (${(e.message.match(/net::\w+|Timeout/) || ['no answer'])[0]})`); }
+    const landed = checkLink(this.page.url());
+    if (!landed.url) { await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The link led somewhere else, so it was closed: ${landed.why}. Tell the user.`, questions: [] }; }
     let s = await this.settle();
     this.job = s.heading || s.title;
     s = await this.reach(s);
@@ -95,9 +109,47 @@ export class Harness {
   // From the job page to the form. Also used after the person signs in, because some sites send them back to the start.
   async reach(s) {
     if (await this.page.evaluate(declineCookies)) await this.page.waitForTimeout(500);
+    s = await this.reachForm(s);
+    if (s.kind === 'login') s = await this.passSignIn(s);
+    return s;
+  }
+  async passSignIn(s) {
+    const r = await this.accounts.signIn(this.page);
+    if (!r.done) { this.signInWhy = r.why; return this.scan(); }
+    this.signInWhy = null; this.log?.event('signed in');
+    return this.backToJob(await this.landed());
+  }
+  // After a sign-in the page is often one that settle() doesn't know, so this wait is short.
+  async landed() {
+    let s;
+    for (let i = 0; i < 20; i++) { s = await this.scan().catch(() => null); if (s && s.kind !== 'unknown') break; await this.page.waitForTimeout(300); }
+    return s || this.scan();
+  }
+  // Some sites drop people on their account page after a sign-in, so go back to the job once.
+  async backToJob(s) {
+    if (['form', 'job', 'apply_choice', 'review', 'captcha', 'closed', 'already_applied', 'login'].includes(s.kind) || !this.url) return this.reachForm(s);
+    await this.page.goto(this.url, { waitUntil: 'domcontentloaded' });
+    return this.reachForm(await this.settle());
+  }
+  async reachForm(s) {
     if (s.kind === 'job') { await this.press('^(apply|apply now|apply for this job)$'); s = await this.settle(s); }
     if (s.kind === 'apply_choice') { await this.press('^apply manually$'); s = await this.settle(s); }
     return s;
+  }
+  // The person is signing in. Watch for them to finish, for a while, so nobody has to say "done".
+  async waitForPerson(s) {
+    const until = Date.now() + this.personWait;
+    while (s.kind === 'login' && Date.now() < until) {
+      await this.page.waitForTimeout(1000);
+      s = await this.scan().catch(() => s);
+      if (s.kind !== 'login') { await this.page.waitForTimeout(1500); s = await this.landed(); }
+    }
+    return s;
+  }
+  signInHelp(s) {
+    const what = { sign_up: 'make an account', code: 'type the one-time code', verify_email: 'open the link the site emailed them' }[s.signin?.step] || 'sign in';
+    const warn = s.signin && signInWarning(s.url, this.url);
+    return `${this.signInWhy ? `OpenSubmit could not sign in by itself: ${this.signInWhy}. ` : ''}Ask the user to ${what} in the open Chrome window, on ${s.signin?.site || 'the company site'}.${warn ? ` WARNING for the user: ${warn}` : ''} Then call get_questions, which waits for them and carries on. Never ask for their password or a code.`;
   }
 
   // What the AI sees: the questions, nothing else.
@@ -105,14 +157,13 @@ export class Harness {
     const says = {
       closed: 'This job is closed. Tell the user and stop.',
       already_applied: 'The site says the user already applied for this job. Tell them and stop.',
-      login: 'This company wants an account. Ask the user to sign in or create it themselves in the open Chrome window, then call get_questions again. If the form does not show up after that, call open_job again with the same link. Never ask for their password or a code.',
       captcha: 'There is a CAPTCHA. Ask the user to do it in the open Chrome window, then call get_questions again.',
       review: 'Last page. Everything filled is listed. Ask the user to check it in the Chrome window.',
       submitted: 'The application went through.',
       unknown: 'No form found yet. Ask the user to look at the Chrome window.',
     };
     return {
-      state: s.kind, job: this.job, page: s.step || undefined, message: says[s.kind],
+      state: s.kind, job: this.job, page: s.step || undefined, message: s.kind === 'login' ? this.signInHelp(s) : says[s.kind],
       questions: s.fields.map((f) => ({
         id: f.id, type: f.type,
         ...(f.required ? { required: true } : {}),
@@ -124,7 +175,17 @@ export class Harness {
       ...(s.errors.length ? { errors_on_page: s.errors } : {}),
     };
   }
-  async questions() { await this.browser(); return this.view(await this.reach(await this.scan())); }
+  async questions() {
+    await this.browser();
+    let s = await this.scan();
+    if (s.kind === 'login' && this.signInWhy) { // it already tried, so this one is the person's
+      s = await this.waitForPerson(s);
+      if (s.kind === 'login') return this.view(s);
+      this.signInWhy = null;
+      return this.view(await this.backToJob(s));
+    }
+    return this.view(await this.reach(s));
+  }
 
   async closeLists() {
     for (let i = 0; i < 4 && (await this.page.evaluate(openLists)); i++) {
@@ -235,6 +296,8 @@ export class Harness {
   // Fill many answers, then read the whole page again and compare. A wrong box is never reported as fine.
   // Boxes that came out wrong get one more try, because pages re-draw themselves while you type.
   async fill(answers, opts = {}) {
+    await this.browser();
+    if ((await this.scan()).kind === 'login') return { filled: [], ask_user: [], problems: [{ why: 'This is a sign-in page, so nothing was filled. Call get_questions.' }], still_needed: [] };
     const out = await this.fillAndCheck(answers, opts);
     const again = out.problems.filter((x) => x.wanted !== undefined);
     if (!again.length) return out;
@@ -344,6 +407,7 @@ export class Harness {
   async shot(name) {
     if (!this.log) return;
     try {
+      if (await findSignIn(this.page)) { this.log.event('no picture saved', 'sign-in page'); return; }
       const mask = [];
       for (const fr of this.page.frames()) {
         await fr.evaluate(tagPersonal, { source: PERSONAL_SOURCE, values: [...this.secret] });
