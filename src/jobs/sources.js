@@ -86,7 +86,7 @@ export function jobsWithoutLinks(text) {
 const plain = (html) => String(html || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|li|div|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 export { neverOpen };
 // Hidden text and invisible letters can carry orders for an AI. They come out before any AI reads a description.
-export const clean = (text) => (text ? guardPosting(String(text), 'text').clean.slice(0, 8000) : text);
+export const clean = (text) => (text ? guardPosting(String(text), 'text').clean.trim().slice(0, 8000) : text);
 
 // Reads a page and follows it if it has moved, checking every address on the way.
 export async function openPage(url, http = makeHttpCtx()) {

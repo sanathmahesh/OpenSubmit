@@ -40,14 +40,23 @@ test('a click that would send the form by surprise is stopped', async () => {
   await click('Mornings'); assert.equal(await sent(), 0);
 });
 
+test('a Submit button inside a web component is stopped too', async () => {
+  await h.open(`${site.url}/shadow`); await click('Begin');
+  const press = () => h.page.locator('x-form button').click();
+  await h.safely(press); assert.equal(await sent(), 0);
+  await press(); assert.equal(await sent(), 1); // the button does work, so it was the guard that stopped it
+});
+
 test('typing keeps to the profile, and code boxes stay with the person', async () => {
   await h.open(`${site.url}/shadow`);
   let v = await click('Begin'); assert.equal(v.done, true, v.why);
-  const t = find(v, 'Nickname'); assert.equal(t.kind, 'box');
+  v = await look(h); const t = find(v, 'Nickname'); assert.equal(t.kind, 'box');
   assert.equal((await act(h, { n: t.n, text: 'Zed' })).ask_user, true);
   v = await look(h); const r = await act(h, { n: find(v, 'Nickname').n, text: 'Asha' });
   assert.equal(r.done, true, r.why); assert.equal(find(r, 'Nickname').value, 'Asha');
   assert.equal((await click('Submit')).done, false); assert.equal(await sent(), 0);
+  await h.open(`${site.url}/shadow-code`);
+  v = await click('Begin'); assert.equal(v.state, 'login'); assert.ok(!v.questions.some((q) => /code/i.test(q.id))); // a code box inside a web component stops everything
 });
 
 test('an old number never hits something new', async () => {
