@@ -12,7 +12,7 @@ const home=()=>{app.innerHTML='<h2>Candidate Home</h2><p>My Applications</p>'};
 const panel=(h)=>{app.innerHTML='<div data-automation-id="signInContent">'+h+'</div>'};
 const send=async(path,body)=>(await fetch('/api/'+path,{method:'POST',body:JSON.stringify(body)})).json();
 const trap=()=>$('beecatcher')?.value||'';
-const got=(r)=>{if(r.go==='in'){MODE.home?home():form()}else if(r.go==='code')panel('<h3>Check your email</h3><label for=c>Verification code</label><input id=c>');else if(r.go==='verify')panel('<h3>Almost there</h3><p>We sent a verification email. Verify your account to go on.</p>');else if(r.go==='signin')showIn();else document.getElementById('err').textContent=r.error};
+const got=(r)=>{if(r.go==='in'){MODE.home?home():form()}else if(r.go==='code'){panel('<h3>Check your email</h3><label for=c>Verification code</label><input id=c><p id="err" role="alert"></p><button id=v>Verify</button>'),document.getElementById('v').onclick=async()=>got(await send('code',{code:document.getElementById('c').value}))}else if(r.go==='verify')panel('<h3>Almost there</h3><p>We sent a verification email. Verify your account to go on.</p>');else if(r.go==='signin')showIn();else document.getElementById('err').textContent=r.error};
 function showIn(){panel(${JSON.stringify(signIn)});app.querySelector('form').onsubmit=async(e)=>{e.preventDefault();got(await send('signin',{email:$('email').value,password:$('password').value}))};$('createAccountLink').onclick=showUp;wire('signInSubmitButton')}
 function showUp(){panel(MODE.terms?${JSON.stringify(signUp(true))}:${JSON.stringify(signUp(false))});if(MODE.extra)app.querySelector('form').insertAdjacentHTML('beforeend','<label><input type=checkbox> Text me about jobs</label>');if(MODE.steal)app.querySelector('form').setAttribute('action','https://evil.example/take');app.querySelector('form').onsubmit=async(e)=>{e.preventDefault();got(await send('signup',{email:$('email').value,password:$('password').value,again:$('verifyPassword').value,terms:$('createAccountCheckbox')?.checked,trap:trap()}))};$('signInLink').onclick=showIn;wire('createAccountSubmitButton')}
 function wire(id){const b=$(id);b.parentElement.querySelector('[data-automation-id=click_filter]').onclick=()=>b.form.requestSubmit(b)}
@@ -26,7 +26,9 @@ export async function fakeCompanies(ctx) {
   await ctx.route(/^https:\/\/[^/]+\.(myworkdayjobs|myworkdaysite)\.com\//, async (route) => {
     const u = new URL(route.request().url());
     const site = (sites[u.hostname] ||= { mode: {}, users: {}, tries: { up: 0, in: 0 } });
+    if (u.pathname.includes('/activate/')) site.verified = u.pathname.endsWith(`/${site.token}`);
     if (!u.pathname.startsWith('/api/')) return route.fulfill({ contentType: 'text/html', body: page({ ...site.mode, signedIn: site.signedIn }) });
+    const act = u.pathname;
     const b = route.request().postDataJSON();
     seen.push({ host: u.hostname, path: u.pathname, ...b });
     const reply = (x) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(x) });
@@ -38,10 +40,12 @@ export async function fakeCompanies(ctx) {
       if (b.password !== b.again || !/[a-z]/.test(b.password) || !/[A-Z]/.test(b.password) || !/\d/.test(b.password) || !/[^\w]|_/.test(b.password)) return reply({ error: 'Error: invalid password' });
       if (site.mode.terms && !b.terms) return reply({ error: 'Error: you must agree' });
       site.users[b.email] = b.password;
-      return site.mode.after ? reply({ go: site.mode.after }) : enter();
+      site.onSent?.(); return site.mode.after ? reply({ go: site.mode.after }) : enter();
     }
+    if (act === '/api/code') return b.code === site.code ? enter() : reply({ error: 'Error: wrong code' });
     site.tries.in++;
     if (site.users[b.email] !== b.password) return reply({ error: `ERROR: Wrong email or password ${b.password}` }); // a careless site that repeats the password
+    if (site.mode.after === 'verify' && !site.verified) { return reply({ error: 'Please verify your account first.' }); }
     return enter();
   });
   return { seen, site: (host, mode = {}, users = {}) => { sites[host] = { mode, users: { ...users }, tries: { up: 0, in: 0 } }; return sites[host]; } };

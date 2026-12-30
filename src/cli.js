@@ -6,11 +6,7 @@ const home = args.indexOf('--home'); if (cmd === 'run' && home >= 0) process.env
 const arg = args.find((a, i) => !a.startsWith('--') && !['--model', '--url', '--forget'].includes(args[i - 1]));
 const option = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1]; };
 const say = (x) => console.log(typeof x === 'string' ? x : JSON.stringify(x, null, 2));
-const person = async (run) => {
-  const { createInterface } = await import('node:readline/promises');
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try { return await run((q) => rl.question(q)); } finally { rl.close(); }
-};
+const person = async (run) => (await import('./ask.js')).person(run);
 const useChrome = async () => { const c = (await import('./setup.js')).findChrome(); if (c) process.env.OPENSUBMIT_CHROME = c; };
 
 const HELP = `opensubmit setup              get everything ready and connect your AI
@@ -26,6 +22,7 @@ opensubmit tracker            every application and its status, on a page only y
 opensubmit log                what you applied to, and what looks off
 opensubmit auto-login on      make Workday accounts and sign in by itself
 opensubmit accounts           which accounts it has (save, show or forget one with its job link)
+opensubmit mail connect       read emailed codes from a Gmail inbox you choose ("mail off" stops it)
 opensubmit sign-out           delete the saved Chrome logins
 opensubmit auto-submit on     let it press Submit when everything checks out
 opensubmit update             get the newest version
@@ -71,7 +68,7 @@ const run = async () => {
     const { askAutoSubmit } = await import('./setup.js');
     return person((ask) => askAutoSubmit(say, ask));
   }
-  if (['auto-login', 'accounts', 'sign-out'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
+  if (['auto-login', 'accounts', 'sign-out', 'mail'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
   if (cmd === 'tracker') return (await import('./tracker/server.js')).trackerCommand(say);
   if (cmd === 'log') {
     const all = store.listApplications();
