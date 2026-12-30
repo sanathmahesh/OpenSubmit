@@ -345,7 +345,7 @@ export function scanPage(arg = {}) {
   }
   return {
     loading, url: location.href, title: clean(document.title, 200), step, kind,
-    heading: [...document.querySelectorAll('[data-automation-id="jobTitleHeading"], [data-automation-id="jobPostingHeader"], h1, h2')].map((h) => clean(seenText(h), 200)).find(Boolean) || '',
+    heading: ['[data-automation-id="jobTitleHeading"], [data-automation-id="jobPostingHeader"]', 'h1, h2'].flatMap((q) => [...document.querySelectorAll(q)]).map((h) => clean(seenText(h), 200)).find(Boolean) || '',
     fields: fields.map(({ el, peers, parts, names, ...f }) => f),
     buttons: buttons.map(({ text, section }) => ({ text, section })),
     errors: [...new Set(errors)].slice(0, 10),

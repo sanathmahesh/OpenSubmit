@@ -117,3 +117,8 @@ test('leaving an optional box blank on purpose no longer holds up Submit', async
   assert.match((await h.fill({ [id]: 'Software Engineering' })).problems[0].optional, /leave it blank/);
   assert.ok(h.trouble[id]); await h.fill({ [id]: '' }); assert.equal(h.trouble[id], undefined);
 });
+test('the record is named after the job, not the banner on top of the site', async () => {
+  await h.open(`${site.url}/open/job/${++n}`);
+  await h.page.evaluate(() => document.body.prepend(el('<h1>CAREERS AT ACME</h1>')));
+  assert.equal((await h.scan()).heading, 'Test Engineer');
+});
