@@ -51,7 +51,7 @@ const run = async () => {
   if (cmd === 'mcp') {
     // When the AI app closes, close Chrome too. Windows never tells us to stop, so watch for the pipe ending.
     process.stdin.once('end', () => (process.listenerCount('SIGTERM') ? process.emit('SIGTERM') : process.exit(0)));
-    await useChrome(); return (await import('./server.js')).serve({ jobId: option('job') });
+    await useChrome(); return (await import('./server.js')).serve({ jobId: option('job'), search: args.includes('--search') });
   }
   if (cmd === 'setup' || cmd === 'init') {
     const { setup } = await import('./setup.js');

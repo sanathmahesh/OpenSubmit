@@ -131,7 +131,8 @@ Every day at that time it looks for new jobs, applies to the best ones and leave
 
 - Your computer has to be on, with you logged in. If it was asleep or off, the run starts when you're back that day. A closed laptop pauses it.
 - Your daily limit and your auto-submit choice still count. With auto-submit off, it fills applications in and sends nothing.
-- Anything that needs you is set aside. `finish` opens each one again, already filled in, and asks only what's missing. `summary` shows what the last run did.
+- Anything that needs you is set aside. `finish` opens each one again, already filled in, and asks only what's missing. If a job needed a fact your profile doesn't have, such as a license, `finish` asks you for it, and a later run goes on with that job. `summary` shows what the last run did.
+- Your AI also looks on the web for employers the job boards miss, and judges how well each job fits. That part can read the web, so it never sees your profile or a form.
 - Each job gets a fresh start of your own Claude Code, Codex or local model, with OpenSubmit's form tools only: no files, no commands and no web access. It can't answer as if it were you, and it sends your own resume, not a reworded one, unless you ran `tailoring review off`.
 - Setting it up tries everything once, without applying to anything, so you find out about a missing sign-in or permission then and not at 8 in the morning.
 
