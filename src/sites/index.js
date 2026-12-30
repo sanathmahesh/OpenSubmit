@@ -27,6 +27,17 @@ function shared() {
     const picked = [...c.querySelectorAll('.select__single-value, .select__multi-value__label')].map(text).filter(Boolean);
     note(input, shown(c) ? { osKind: 'list', osValue: picked.join('; '), osSkip: false } : { osSkip: 1 });
   });
+  // The same kind of list on other sites, where the class names differ. The box around the tiny input is what a person sees.
+  document.querySelectorAll('input[role="combobox"]').forEach((input) => {
+    if (input.closest('.select__control') || input.getBoundingClientRect().width > 20) return;
+    let c = input.parentElement;
+    while (c && c !== document.body && (c.getBoundingClientRect().height < 24 || c.getBoundingClientRect().width < 100)) c = c.parentElement;
+    if (!c || c === document.body || !shown(c) || c.querySelectorAll('input:not([type="hidden"]):not([aria-hidden="true"])').length > 1) return;
+    const words = [...c.querySelectorAll('*')].filter((e) => !e.children.length && !e.closest('button, svg, [aria-live]') && !/placeholder/i.test(e.className) && !e.matches('input')).map(text).filter(Boolean);
+    if (!words.length && !/control|select|combo/i.test(c.className)) return;
+    c.setAttribute('data-os-box', '1');
+    note(input, { osKind: 'list', osValue: words.join('; ') });
+  });
   // The invisible twin that react-select keeps so the browser can check "required".
   document.querySelectorAll('input[aria-hidden="true"][tabindex="-1"]').forEach((i) => { if (i.type !== 'file') note(i, { osSkip: 1 }); });
 
@@ -93,7 +104,7 @@ export async function fillList(h, f, value, pick) {
     const choose = (options) => pick(want, options) || pickPlace(f.label, want, options);
     await h.scan({ mark: f.id });
     const input = h.at('field');
-    const box = (await input.evaluateHandle((el) => el.closest('.select__control') || el)).asElement();
+    const box = (await input.evaluateHandle((el) => el.closest('.select__control, [data-os-box]') || el)).asElement();
     await box.scrollIntoViewIfNeeded(); await box.click();
     await h.page.waitForTimeout(250);
     let options = await h.page.evaluate(listChoices);

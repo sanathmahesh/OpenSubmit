@@ -27,6 +27,7 @@ The AI decides what to say. Plain code does the clicking, typing and checking.
 | --- | --- |
 | `src/scan.js` | Runs inside the web page and turns it into a list of questions |
 | `src/harness.js` | Clicks, types, reads every box back, and moves between pages |
+| `src/guide.js` | For sites it doesn't know: shows the AI what's on the page, and decides which clicks are allowed |
 | `src/rules.js` | Decides which questions only the person can answer |
 | `src/store.js` | Keeps the profile, saved answers, settings and log |
 | `src/resume.js` | Gets the words out of a PDF or Word resume |
@@ -48,6 +49,8 @@ The AI decides what to say. Plain code does the clicking, typing and checking.
 Prefer a fix that works for any site over one that checks for a company's name.
 
 ## Add a job site
+
+A site doesn't need its own code to work: the AI can find its way on any site (`src/guide.js`). Add one when a site is common, or when its forms fill in wrong.
 
 1. Open a few postings on that site from different companies and note what differs. Don't submit anything.
 2. Add a pretend version to `test/`, next to `fake-workday.js`, with the parts that are unusual.

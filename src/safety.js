@@ -21,6 +21,10 @@ const lookalike = (host) => {
   return KNOWN.find((k) => `${host}.`.includes(`${k}.`) && `.${host}`.includes(`.${k}.`)) || (NAMES.some((n) => o.includes(n)) ? 'a known job site' : null);
 };
 
+export const isJobSite = (host) => KNOWN.includes(owner(host));
+// These limit or ban accounts that use tools like this.
+export const neverOpen = (url) => /(^|\.)(linkedin|indeed|glassdoor|ziprecruiter)\.[a-z.]+$/i.test(new URL(url).hostname);
+
 // Returns the address to open, or why not. Old http links are opened as https.
 export function checkLink(link) {
   let u;
