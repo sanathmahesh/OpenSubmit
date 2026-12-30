@@ -63,7 +63,7 @@ The limits stay the same there, because code checks every step. The AI can't pre
 
 If a form asks, for example, for an RN license, OpenSubmit asks you once and keeps your answer for every later job. While it waits, that job is set aside and your AI carries on with others. When you answer, it goes back to the job and fills the form in again.
 
-Your AI can't claim a license or certificate that neither your profile nor you have mentioned. Answers about visas, pay and terms are used for that one job only. Run `~/.opensubmit/opensubmit facts` to see what it has kept, and `facts --forget "the question"` to remove one.
+Your AI can't claim a license or certificate that neither your profile nor you have mentioned. Answers about visas and pay that you give in the chat are used for that one job only. If you type one on the [tracker page](#see-every-application-in-one-place), you can tick the box to use it for later jobs too, and it is saved with your setup answers. Run `~/.opensubmit/opensubmit facts` to see what it has kept, and `facts --forget "the question"` to remove one.
 
 ### It gets faster on sites it has seen
 

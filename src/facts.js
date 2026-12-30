@@ -4,6 +4,7 @@ import { jobKey, loadProfile } from './store.js';
 import { change, read } from './jobs/files.js';
 import { isPersonal, needsPerson, norm } from './rules.js';
 import { SECRET } from './signin.js';
+import { loadStanding, saveStanding, standingAnswer } from './standing.js';
 
 const FACTS = 'facts.json'; // { question: { question, answer, at } }
 const ASKS = 'questions.json'; // { id: { question, jobs: [{ key, title, company, url }], asked_at, answered_at?, answer?, once } }. The tracker page reads this too.
@@ -72,8 +73,35 @@ export function saveAnswers(given) {
   const ready = [...jobs.values()].filter((j) => !jobAnswers(j.url).open);
   return { saved: saved.length, ...(unknown.length ? { no_such_question: unknown } : {}), ready: ready.map((j) => ({ url: j.url, title: j.title, answers: jobAnswers(j.url).answers })) };
 }
-// For the tracker page, when the person types the answer there.
-export const answerQuestion = (id, value) => saveAnswers({ [id]: value });
+
+// Visa, pay and similar questions that a setup answer could cover from now on. The wording has to pass the same exact match as on a form.
+const KEEP = { work_authorization: ['Yes', 'No'], sponsorship: ['Yes', 'No'], relocation: ['Yes', 'No'], background_check: ['Yes', 'No'], salary: ['1'] };
+export function keepable(question, saved = loadStanding()) {
+  if (!saved.country || ONE_JOB.test(question)) return null;
+  const covers = (key) => KEEP[key].every((v) => standingAnswer({ label: question, type: 'text' }, { country: saved.country, [key]: v }) === v);
+  const key = Object.keys(KEEP).find(covers);
+  // "No, I don't need a visa today" says nothing about later, and the setup answer covers both.
+  if (!key || (key === 'sponsorship' && !/\bfuture\b/i.test(question))) return null;
+  return { key, country: saved.country };
+}
+// For the tracker page only, where the person types the answer. "keep" also saves it with the setup answers.
+// The AI has no way to do that: a wrong answer, or one a job page planted, would be repeated on every later job.
+export function answerQuestion(id, value, { keep = false } = {}) {
+  const all = read(ASKS, {}); const q = Object.hasOwn(all, id) ? all[id] : null;
+  if (!keep || !q?.once) return saveAnswers({ [id]: value });
+  const can = keepable(q.question);
+  if (!can) return { saved: 0, message: 'This answer can only be used for this job. Untick the box and save it again.' };
+  let answer = flat(value, 2000);
+  if (KEEP[can.key].length > 1) {
+    answer = { yes: 'Yes', no: 'No' }[answer.toLowerCase()];
+    if (!answer) return { saved: 0, message: 'To use this for later jobs, answer just Yes or No.' };
+  }
+  if (!answer) return { saved: 0, message: 'Type an answer first.' };
+  saveStanding({ ...loadStanding(), [can.key]: answer });
+  // Other waiting jobs that ask the same thing are answered too.
+  const same = Object.entries(all).filter(([, x]) => !x.answered_at && x.once && keepable(x.question)?.key === can.key).map(([k]) => k);
+  return { ...saveAnswers(Object.fromEntries([id, ...same].map((k) => [k, answer]))), kept: true };
+}
 
 // Licenses and certificates are the easiest thing for an AI to make up, and the worst. The profile, the resume or the person has to mention it.
 const CREDENTIAL = /\b(licen[sc]e[sd]?|licensure|certifi(ed|cate|cates|cation|cations)|credential(s|ed)?|board.certified|registered nurse|accredit(ed|ation)|cdl|cpr|bls|acls|notary)\b/i;
