@@ -29,6 +29,8 @@ const sameText = (page, want) => {
   const phone = /^[\d\s()+.-]{7,}$/; const d = (s) => String(s).replace(/\D/g, '');
   return phone.test(want) && phone.test(page) && d(want).length >= 7 && d(page) === d(want) && !/^\d+\.\d+$/.test(want);
 };
+// Some sites show the file name in capitals.
+const sameFile = (page, file) => page.toLowerCase().includes(path.basename(String(file)).toLowerCase());
 const SUBMIT = /^submit( application)?$/i;
 const YES = /^(yes|true|on|1)$/i;
 
@@ -36,7 +38,7 @@ const YES = /^(yes|true|on|1)$/i;
 const shouldSay = (w) => { const v = w.picked ?? w.value; return Array.isArray(v) ? v.join('; ') : String(v); };
 const matches = (f, w) => {
   const want = shouldSay(w);
-  if (w.type === 'file') return f.value.includes(path.basename(w.value));
+  if (w.type === 'file') return sameFile(f.value, w.value);
   if (w.type === 'checkbox') return Boolean(f.value) === YES.test(want);
   if (w.type === 'date') return f.value === want.split(/[/-]/).map((p, i) => p.padStart((f.format.split('/')[i] || '').length, '0')).join('/');
   if (w.type === 'text' || w.type === 'long_text') return sameText(f.value, want);
@@ -160,10 +162,11 @@ export class Harness {
       picked = o;
     } else if (f.type === 'file') {
       if (!fs.existsSync(value)) return { ok: false, why: `file not found: ${value}` };
+      if (sameFile(f.value, value)) return { ok: true };
       if (f.value) return { ok: false, why: `there is already a file here: ${f.value}` };
       await at('field').setInputFiles(value);
       // Wait for the upload, or a slow one looks like a failure and the resume goes up twice.
-      for (let i = 0; i < 60; i++) { await this.page.waitForTimeout(300); if ((await this.read(f.id))?.value.includes(path.basename(value))) break; }
+      for (let i = 0; i < 60; i++) { await this.page.waitForTimeout(300); if (sameFile((await this.read(f.id))?.value || '', value)) break; }
       await waitForUpload(this);
     } else if (f.type === 'date') {
       const parts = String(value).split(/[/-]/); const want = f.format.split('/');

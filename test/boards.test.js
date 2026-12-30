@@ -85,6 +85,7 @@ test('places match only when they are the same place', () => {
 });
 
 test('two jobs in an embedded form are two jobs, and the form page is the same job as its posting', () => {
+  assert.equal(store.jobKey('https://boards.greenhouse.io/a/jobs/7?gh_jid=7'), store.jobKey('https://job-boards.greenhouse.io/a/jobs/7'));
   assert.notEqual(store.jobKey('https://x.com/careers?gh_jid=1'), store.jobKey('https://x.com/careers?gh_jid=2'));
   assert.equal(store.jobKey('https://jobs.ashbyhq.com/a/b/application'), store.jobKey('https://jobs.ashbyhq.com/a/b'));
   assert.equal(store.jobKey('https://jobs.lever.co/a/b/apply'), store.jobKey('https://jobs.lever.co/a/b?lever-source=x'));
