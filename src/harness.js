@@ -4,7 +4,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
 import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, locationOf, datePart } from './sites/index.js';
-import { standingAnswer } from './standing.js';
+import { standingAnswer, standingConsent } from './standing.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { checkLink, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
 import { findSignIn } from './signin.js';
@@ -263,7 +263,7 @@ export class Harness {
         ...(f.required ? { required: true } : {}),
         ...(f.value ? { value: isPersonal(f) ? '[answered]' : f.value.length > 80 ? `${f.value.slice(0, 80)}...` : f.value } : {}),
         ...(f.options && !f.hide ? { options: f.options } : {}), ...(f.format ? { format: f.format } : {}),
-        ...(needsPerson(f) ? { ask_user: true } : {}),
+        ...(needsPerson(f) ? { ask_user: true } : {}), ...(f.about && !f.value ? { about: f.about } : {}),
         ...(!f.value && savedAnswer(f) !== undefined ? { answer_used_before: savedAnswer(f) } : {}),
       })),
       ...(s.errors.length ? { errors_on_page: s.errors } : {}),
@@ -532,10 +532,13 @@ export class Harness {
     const standing = [];
     for (const f of s.fields) {
       if (f.value || a[f.id] || !needsPerson(f)) continue;
-      const v = standingAnswer(f);
+      const v = standingConsent(f) ? 'yes' : standingAnswer(f);
       if (v !== undefined) { a[f.id] = v; standing.push(f.id); }
     }
-    return this.fill(a, { by: 'your profile', standing });
+    const out = await this.fill(a, { by: 'your profile', standing });
+    // The person gave one OK for ordinary terms, so the log keeps the exact words that were agreed to.
+    for (const f of s.fields) if (a[f.id] === 'yes' && f.type === 'checkbox' && standing.includes(f.id) && out.filled.includes(f.id)) this.log?.event('agreed to', [f.label, f.about].filter(Boolean).join('\n'));
+    return out;
   }
 
   async next() {

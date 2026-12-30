@@ -261,7 +261,13 @@ export function scanPage(arg = {}) {
         if (f) f.value = opts.filter((_, i) => inView[i].checked).join('; ');
       } else {
         const f = add(el, 'checkbox', labelOf(el));
-        if (f) f.value = el.checked ? 'yes' : '';
+        if (f) {
+          f.value = el.checked ? 'yes' : '';
+          // "Check this box to confirm the statement above" means nothing without the statement, so the whole of it comes along.
+          let g = el.parentElement;
+          while (g && g !== document.body && !(g.getAttribute('role') === 'group' && sectionOf(el) && clean(seenText(g)).startsWith(sectionOf(el)))) g = g.parentElement;
+          if (g && g !== document.body && /\b(above|below|following|statement|terms|agree|consent|acknowledge|certify|confirm)\b/i.test(f.label)) f.about = clean(seenText(g), Infinity);
+        }
       }
       continue;
     }

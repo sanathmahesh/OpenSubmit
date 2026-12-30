@@ -36,3 +36,22 @@ test('a run fills saved answers and stops only for what they do not cover', asyn
     assert.ok(r2.ask_user.includes('What is your gender?'));
   } finally { await h.close(); site.stop(); fs.rmSync(process.env.OPENSUBMIT_HOME, { recursive: true, force: true }); }
 });
+
+test('ordinary terms are ticked from the one standing OK, and their words are logged', async () => {
+  process.env.OPENSUBMIT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'opensubmit-terms-'));
+  const site = await start(); const h = new Harness();
+  store.saveProfile({ first_name: 'Asha', last_name: 'Rao' });
+  const box = (words) => h.page.evaluate((t) => document.querySelector('main').replaceChildren(group('Terms and Conditions', [el(`<p>${t}</p>`), el('<div data-automation-id="formField-t"><label for=tt>Check this box to confirm the statement above.<b>*</b></label><input type=checkbox id=tt></div>')])), words);
+  const id = 'Terms and Conditions / Check this box to confirm the statement above.';
+  try {
+    await h.open(`${site.url}/open/job/1`);
+    await box('I certify that my answers are true and complete.');
+    assert.ok((await h.autofill()).still_needed.includes(id)); // no standing OK yet
+    assert.match((await h.questions()).questions[0].about, /answers are true/);
+    saveStanding({ terms: 'Yes' });
+    assert.deepEqual((await h.autofill()).filled, [id]);
+    assert.match(h.log.rec.events.find((e) => e.what === 'agreed to').detail, /my answers are true and complete/);
+    await box('I certify that my answers are true, and I agree to binding arbitration.');
+    assert.ok((await h.autofill()).still_needed.includes(id));
+  } finally { await h.close(); site.stop(); fs.rmSync(process.env.OPENSUBMIT_HOME, { recursive: true, force: true }); }
+});
