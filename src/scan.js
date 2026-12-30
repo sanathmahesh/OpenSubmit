@@ -146,8 +146,32 @@ export function scanPage(arg = {}) {
       const h = wrap.querySelector('legend, label, [data-automation-id="richText"]');
       if (h && clean(words(h))) return words(h);
     }
-    return el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || '';
+    const hint = el.getAttribute('placeholder') || '';
+    // "Type here" is no name for a box, so then use the words just before it.
+    const vague = !hint || /^(type|enter|select|choose|search|your answer|write|start typing|e\.?g|ex(ample)?\b|https?:|\S+@|[+(]?\d|mm|dd|yyyy)/i.test(hint);
+    return el.getAttribute('aria-label') || (vague && before(el)) || hint || el.name || '';
   };
+  // The words just before something, when the page doesn't tie a name to it. Stops at the first other question, so it never borrows a name from one.
+  const BOXES = 'input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"], [role="checkbox"], [role="switch"], [contenteditable="true"]';
+  const before = (el, stop = (k) => k.matches(BOXES) || k.querySelector(BOXES)) => {
+    for (let p = el, up = 0; p && p !== document.body && up < 6 && !p.matches('form'); p = p.parentElement, up++) {
+      const said = [];
+      for (let k = p.previousElementSibling; k; k = k.previousElementSibling) {
+        if (stop(k)) return said.join(' ');
+        const t = k.matches('script, style, template') || !shown(k) ? '' : clean(seenText(k), 300);
+        if (t && !k.matches('button, a') && !(said.length && /^H[1-4]$/.test(k.tagName))) said.unshift(/[*\u2731]\s*$/.test(seenText(k)) ? `${t} *` : t);
+        if (said.join(' ').length > 300) break;
+      }
+      if (said.length) return said.join(' ');
+    }
+    return '';
+  };
+  // Controls a site draws itself, such as <div role="radio">. They carry their own words.
+  const drawn = (el) => /^(radio|checkbox|switch)$/.test(el.getAttribute('role') || '') && el.tagName !== 'INPUT';
+  const tickLabel = (el) => (drawn(el) ? byIds(el.getAttribute('aria-labelledby')) || el.getAttribute('aria-label') || clean(words(el)) && words(el) || words(labelEl(el) || el.nextElementSibling) || '' : labelOf(el));
+  const ticked = (el) => (drawn(el) ? el.getAttribute('aria-checked') === 'true' : el.checked);
+  // Some libraries keep a hidden real box next to the drawn one.
+  const twin = (el) => el.tagName === 'INPUT' && el.getAttribute('aria-hidden') === 'true' && [...(el.parentElement?.children || [])].some(drawn);
   const groupLabel = (g) => {
     if (g.dataset.osLabel) return g.dataset.osLabel;
     const lg = g.querySelector(':scope > legend, :scope > label, legend');
@@ -167,7 +191,8 @@ export function scanPage(arg = {}) {
   };
   const isRequired = (el, raw) =>
     el.required || Boolean(el.dataset.osRequired) || Boolean(el.closest('[data-os-group]')?.dataset.osRequired) || el.getAttribute('aria-required') === 'true' || /[*✱]\s*$/.test((raw || '').trim()) ||
-    /\brequired\b/i.test(el.getAttribute('aria-label') || '');
+    /\brequired\b/i.test(el.getAttribute('aria-label') || '') || ringRequired(el.closest('[role="radiogroup"]'));
+  const ringRequired = (g) => Boolean(g) && (g.getAttribute('aria-required') === 'true' || (g.getAttribute('aria-labelledby') || '').split(/\s+/).some((i) => /[*\u2731]\s*$/.test(document.getElementById(i)?.innerText.trim() || '')));
 
   const fields = [];
   let code = false;
@@ -202,10 +227,19 @@ export function scanPage(arg = {}) {
     [...searchBox(input).querySelectorAll('[role="listbox"][aria-label="items selected"] [role="option"], [data-automation-id="selectedItem"]')];
   const chosen = (input) => chosenEls(input).map((o) => clean(words(o), 200)).filter((v, i, a) => v && a.indexOf(v) === i);
 
+  // Tick boxes that share a name and differ in value are the choices of one question.
+  const sameName = (el) => {
+    const all = [...el.form.querySelectorAll('input[type="checkbox"]')].filter((c) => c.name === el.name && canSee(c));
+    return all.length > 1 && new Set(all.map((c) => c.value)).size === all.length ? all : [el];
+  };
   const doneGroups = new Set();
-  const all = [...document.querySelectorAll('input, textarea, select, button[aria-haspopup="listbox"], [data-os-kind]')];
+  const all = [...document.querySelectorAll('input, textarea, select, button[aria-haspopup="listbox"], [data-os-kind], [role="radio"], [role="checkbox"], [role="switch"], [role="combobox"], [contenteditable="true"], [contenteditable=""]')];
   for (const el of all) {
-    const type = (el.type || '').toLowerCase();
+    const own = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    // Rows of an open list are not questions, and a box around a real input is not a second one.
+    if (!own && !el.dataset.osKind && (el.querySelector('input:not([type="hidden"]):not([aria-hidden="true"]), textarea, select, [contenteditable="true"]') || el.parentElement?.closest('[role="listbox"], [role="menu"], [role="grid"], [role="tree"], [contenteditable="true"]') || el.getAttribute('aria-disabled') === 'true')) continue;
+    if (twin(el)) continue;
+    const type = drawn(el) ? (el.getAttribute('role') === 'radio' ? 'radio' : 'checkbox') : (el.type || '').toLowerCase();
     if (el.disabled || type === 'hidden' || type === 'submit' || type === 'button' && el.tagName === 'INPUT') continue;
 
     if (type === 'password') continue; // never listed, never filled
@@ -223,7 +257,10 @@ export function scanPage(arg = {}) {
     if (!canUse(el)) continue;
 
     if (type === 'file') {
-      const f = add(el, 'file', clean(labelOf(el)).replace(/^(drop files here|select files?)$/i, '') || sectionOf(el) || 'Upload');
+      // "Attach" says what the button does, not which file is wanted.
+      const wants = clean(labelOf(el)).replace(/^(drop files here|((attach|upload|choose|browse|select|add)( (a |your )?(files?|documents?))?( here)?))$/i, '');
+      const holder = el.closest('[role="group"]');
+      const f = add(el, 'file', wants || sectionOf(el) || (holder && groupLabel(holder)) || before(el) || 'Upload');
       if (f && /[*✱]\s*$/.test(labelOf(el).trim())) f.required = true;
       const zone = el.closest('[role="group"]') || el.parentElement;
       if (f) f.value = 'osValue' in el.dataset ? el.dataset.osValue : (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
@@ -248,21 +285,23 @@ export function scanPage(arg = {}) {
     if (type === 'radio' || type === 'checkbox') {
       const g = el.closest('[data-os-group], fieldset, [role="radiogroup"], [data-automation-id$="CheckboxGroup"]') || (type === 'radio' ? formField(el) : null);
       const peers = g
-        ? [...g.querySelectorAll(`input[type="${type}"]`)]
-        : type === 'radio' && el.name ? [...document.querySelectorAll('input[type="radio"]')].filter((r) => r.name === el.name) : [el];
+        ? [...g.querySelectorAll(`input[type="${type}"], [role="${type}"]:not(input)`)].filter((p) => !twin(p) && !(drawn(p) && p.querySelector('input:not([aria-hidden="true"])')))
+        : type === 'radio' && el.name ? [...document.querySelectorAll('input[type="radio"]')].filter((r) => r.name === el.name)
+          : type === 'checkbox' && el.name && el.form ? sameName(el) : [el];
       if (peers.length > 1 || type === 'radio') {
         const key = g || el.name;
         if (doneGroups.has(key)) continue;
         doneGroups.add(key);
         const inView = peers.filter(canSee);
-        const opts = cleanAll(inView.map(labelOf));
+        const opts = cleanAll(inView.map(tickLabel));
         const outer = g ? groupLabel(g) || (g.parentElement && formField(g.parentElement) && groupLabel(formField(g.parentElement))) : '';
-        const f = add(inView[0], type === 'radio' ? 'choice' : 'choices', outer || opts.join(' / '), { options: opts, peers: inView });
-        if (f) f.value = opts.filter((_, i) => inView[i].checked).join('; ');
+        const f = add(inView[0], type === 'radio' ? 'choice' : 'choices', outer || before(g && !g.matches('fieldset') ? g : inView[0]) || opts.join(' / '), { options: opts, peers: inView });
+        if (f) f.value = opts.filter((_, i) => ticked(inView[i])).join('; ');
       } else {
-        const f = add(el, 'checkbox', labelOf(el));
+        const f = add(el, 'checkbox', tickLabel(el));
         if (f) {
-          f.value = el.checked ? 'yes' : '';
+          f.value = ticked(el) ? 'yes' : '';
+          if (drawn(el) && before(el)) f.about = clean(before(el));
           // "Check this box to confirm the statement above" means nothing without the statement, so the whole of it comes along.
           let g = el.parentElement;
           while (g && g !== document.body && !(g.getAttribute('role') === 'group' && sectionOf(el) && clean(seenText(g)).startsWith(sectionOf(el)))) g = g.parentElement;
@@ -279,10 +318,11 @@ export function scanPage(arg = {}) {
       if (f) f.value = el.selectedIndex < 0 || prompt(el.selectedIndex) ? '' : names[el.selectedIndex];
       continue;
     }
-    if (el.tagName === 'BUTTON') {
+    if (!own && el.isContentEditable) { const f = add(el, 'long_text', labelOf(el)); if (f) f.value = el.innerText.trim(); continue; }
+    if (!own) {
       const f = add(el, 'dropdown', labelOf(el));
       const t = clean(words(el), 200);
-      if (f) { f.value = /^select one/i.test(t) ? '' : t; f.required = f.required || /\*/.test(formField(el)?.innerText.split('\n').slice(0, 2).join(' ') || ''); }
+      if (f) { f.value = /^select one|^(please )?(select|choose|pick)( (an?|the|your|from|option)\b.*)?( ?(\.{3}|\u2026))?$/i.test(t) || 'placeholder' in el.dataset ? '' : t; f.required = f.required || /\*/.test(formField(el)?.innerText.split('\n').slice(0, 2).join(' ') || ''); }
       continue;
     }
     if (picker || el.placeholder === 'Search' || el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list') {
@@ -297,6 +337,11 @@ export function scanPage(arg = {}) {
   const buttons = [...document.querySelectorAll('button, a[role="button"], input[type="submit"], a')].filter(shown)
     .map((el) => ({ el, text: clean(el.innerText || el.value), section: sectionOf(el) })).filter((b) => b.text && b.text.length < 60);
   const has = (re) => buttons.some((b) => re.test(b.text));
+  // Many job pages have a small search or "email me jobs" form. That is not the application.
+  const APPLY = new RegExp(arg.apply || '^(apply|apply now|apply for this job)$', 'i');
+  const small = fields.length < 4 && fields.every((f) => f.el.closest('form, [role="search"]') && !/^(file|long_text)$/.test(f.type));
+  const aside = (f) => { const p = f.el.closest('form, [role="search"]'); const b = [...p.querySelectorAll('button, input[type="submit"]')].map((x) => clean(x.innerText || x.value)); return p.matches('[role="search"]') || (b.length > 0 && b.every((x) => /^(search|find|go|subscribe|sign up|notify me|join|get|create|set up)?( (jobs?|roles?|job alerts?|alerts?|updates|newsletter|now))?$/i.test(x))); };
+  const jobPage = small && buttons.some((b) => APPLY.test(b.text) && fields.every((f) => !f.el.closest('form, [role="search"]').contains(b.el)));
 
   const body = document.body.innerText;
   const step = clean((document.querySelector('[data-automation-id="progressBarActiveStep"]') || document.querySelector('[aria-current="step"]'))?.innerText, 200).replace(/^current step \d+ of \d+ ?/i, '');
@@ -311,8 +356,63 @@ export function scanPage(arg = {}) {
   else if (!fields.length && has(/^(sign in|log in|continue|sign up) with (email|google|apple|linkedin)/i) || /verify your (account|email)|verification email/i.test(body) && !fields.length) kind = 'login';
   else if (/^review$/i.test(step)) kind = 'review';
   else if (has(/^apply manually$/i)) kind = 'apply_choice';
-  else if (fields.some((f) => f.type !== 'search' || f.required)) kind = 'form';
-  else if (has(/^(apply|apply now|apply for this job)$/i)) kind = 'job';
+  else if (!jobPage && !(small && fields.every(aside)) && fields.some((f) => f.type !== 'search' || f.required)) kind = 'form';
+  else if (has(APPLY)) kind = 'job';
+
+  // Everything on the page that can be clicked or typed in, for the AI to choose from on a site OpenSubmit doesn't know.
+  // The facts next to each name (submits, boxes, peers ...) are for the checks in guide.js.
+  function listThings() {
+    const out = []; const roots = [document];
+    for (const r of roots) for (const e of r.querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot);
+    const hosts = (el) => { const h = []; for (let r = el.getRootNode(); r.host; r = r.host.getRootNode()) h.push(r.host); return h; };
+    const REAL = 'a[href], button, input, textarea, select, summary, [role="button"], [role="link"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="combobox"], [role="gridcell"], [role="treeitem"], [contenteditable="true"], [aria-haspopup]';
+    const els = roots.flatMap((r) => [...r.querySelectorAll('*')]).filter((el) => {
+      if (el.closest('svg') || el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+      if (el.matches(REAL)) return !/^(hidden|password)$/.test(el.type) && !twin(el);
+      if (el.matches('label, html, body') || el.closest(REAL)?.contains(el) || el.closest('label')) return false;
+      // Sites also make plain boxes clickable. The hand shaped mouse pointer gives them away.
+      return getComputedStyle(el).cursor === 'pointer' && (!el.parentElement || getComputedStyle(el.parentElement).cursor !== 'pointer') && !el.querySelector(REAL);
+    });
+    const nameOf = (el) => {
+      if (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(submit|button|image)$/.test(el.type)) return clean(tickLabel(el), 200);
+      return clean(words(el) || el.value || el.getAttribute('aria-label') || byIds(el.getAttribute('aria-labelledby')) || el.title || el.querySelector('img')?.alt, 200);
+    };
+    const inPopup = (el) => Boolean(el.closest('[role="listbox"], [role="menu"], [role="grid"], [role="tree"]'));
+    const typeable = (el) => el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|file|submit|button|image|range|color|reset)$/.test(el.type));
+    for (const el of els) {
+      const real = /^(checkbox|radio|file)$/.test(el.type) || el.tagName === 'SELECT';
+      if (!(real ? canSee(el) : seen(el) && !muted(el)) || !hosts(el).every(seen)) continue;
+      const name = nameOf(el);
+      if (!name || forRobots(name)) continue;
+      const role = el.getAttribute('role') || ''; const form = el.closest('form');
+      const field = fields.find((f) => f.el === el || f.peers?.includes(el));
+      const like = (k) => k.tagName === el.tagName && (k.getAttribute('role') || '') === role;
+      const group = [el.parentElement, el.parentElement?.parentElement].find((p) => p && els.filter((k) => p.contains(k) && like(k)).length > 1);
+      const peers = group ? els.filter((k) => group.contains(k) && like(k)) : [];
+      let link = '';
+      if (el.tagName === 'A') { try { const u = new URL(el.href); if (/^http/.test(u.protocol) && u.href.split('#')[0] !== location.href.split('#')[0]) link = u.href; else if (!/^(http|javascript)/.test(u.protocol)) link = u.href; } catch { /* no address */ } }
+      const t = {
+        el, name, link, question: field?.id || '',
+        kind: el.tagName === 'SELECT' ? 'list' : typeable(el) ? 'box' : el.type === 'file' ? 'file' : link ? 'link' : /radio|checkbox|switch/.test(`${el.type} ${role}`) ? 'tick' : inPopup(el) || role === 'option' ? 'choice' : 'button',
+        // A search box marked as a combobox is a box to type in; a button that says so opens a list.
+        opens: !typeable(el) && (el.hasAttribute('aria-haspopup') || role === 'combobox' || el.hasAttribute('aria-expanded') || el.tagName === 'SUMMARY' || role === 'tab'),
+        plain: !el.matches(REAL), popup: inPopup(el),
+        submits: /^(submit|image)$/.test(el.type) && Boolean(form) && /^(BUTTON|INPUT)$/.test(el.tagName),
+        boxes: form ? [...form.querySelectorAll(BOXES)].filter((k) => k !== el && !/^(submit|button|image)$/.test(k.type) && shown(k)).length : 0,
+        menu: Boolean(el.closest('nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"]')) && !el.closest('form'),
+        section: sectionOf(el), about: clean(before(peers[0] || el, (k) => k.matches(BOXES) || k.querySelector(BOXES) || els.some((x) => k.contains(x))), 300), peers: peers.map(nameOf).slice(0, 40), new_tab: el.target === '_blank',
+        on: el.tagName === 'INPUT' && /radio|checkbox/.test(el.type) ? el.checked : ['aria-checked', 'aria-selected', 'aria-pressed'].some((a) => el.getAttribute(a) === 'true'),
+        value: el.tagName === 'SELECT' ? clean(el.selectedOptions[0]?.textContent, 200) : el.isContentEditable ? el.innerText.trim() : typeable(el) ? el.value : '',
+        required: isRequired(el, words(labelEl(el)) || ''),
+        ...(el.tagName === 'SELECT' ? { options: [...el.options].map((o) => clean(o.textContent, 200)) } : {}),
+        was: Boolean(arg.was) && el.getAttribute('data-opensubmit-thing') === arg.was,
+      };
+      out.push(t);
+    }
+    roots.forEach((r) => r.querySelectorAll('[data-opensubmit-thing]').forEach((e) => e.removeAttribute('data-opensubmit-thing')));
+    out.forEach((t, i) => { t.n = i + 1; t.el.setAttribute('data-opensubmit-thing', `${arg.token || 0}-${t.n}`); });
+    return out.map(({ el, ...t }) => t);
+  }
 
   const errors = [...document.querySelectorAll('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error, [data-os-error]')]
     .map((e) => clean(seenText(e), 300)).filter((t) => t && /error|required|invalid|must|enter|select/i.test(t) && !/page is loaded/i.test(t));
@@ -344,6 +444,7 @@ export function scanPage(arg = {}) {
     tag(b.el, 'button');
   }
   return {
+    ...(arg.things ? { things: listThings() } : {}),
     loading, url: location.href, title: clean(document.title, 200), step, kind,
     heading: ['[data-automation-id="jobTitleHeading"], [data-automation-id="jobPostingHeader"]', 'h1, h2'].flatMap((q) => [...document.querySelectorAll(q)]).map((h) => clean(seenText(h), 200)).find(Boolean) || '',
     fields: fields.map(({ el, peers, parts, names, ...f }) => f),
