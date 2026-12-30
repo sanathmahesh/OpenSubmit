@@ -3,6 +3,12 @@
 
 const any = (...parts) => new RegExp(parts.map((p) => p.source).join('|'), 'i');
 
+// Consent, terms and signatures. The person has to see the words themselves, each time.
+export const CONSENT = any(
+  /consent|\bagree|acknowledg|\bterms\b|privacy|\bpolicy\b|\bgdpr\b|\bccpa\b|data (process|protect|retention)|\bcertify\b|\battest|\baffirm\b|\bhereby\b|declaration|\bdeclare\b|\bi (understand|confirm|accept|authori[sz]e|have read|give|permit|allow|certify)\b|\bauthori[sz]e\b|permission|\bby (checking|clicking|ticking|selecting|signing|submitting|providing|applying|typing)\b|true,? (and|&) |accurate (and|&) |(true|accurate|complete|correct) to the best/,
+  /signature|\be-?sign|\bsign (here|below)|type your (full |legal )*name|\binitials?\b|arbitrat|non-? ?(compete|disclosure|solicit)|\bnda\b|restrictive covenant|conflicts? of interest|\bwaive|code of conduct/,
+  /\bopt[ -]?(in|out)\b|talent (community|pool|network)|job alerts|newsletter|text messages?|\bsms\b|whatsapp|marketing (e-?mails?|communications?|messages?|materials?)|receive.{0,30}(e-?mails?|updates?|communications?|messages?|calls)|(may|can) (we|i) (contact|keep|share|store|record)|contact me|(keep|retain|store|share) my\b/,
+);
 // Questions the AI is never allowed to answer on its own. The person has to say the answer.
 const ASK = any(
   // Visas and the right to work
@@ -15,10 +21,7 @@ const ASK = any(
   /relocat|\b(willing|able|open|prepared|happy|comfortable|ready|plan\w*|need|want)\b.{0,15}\b(move|moving|commut\w*|travel\w*)\b|\bcommut(e|ing)\b|\b(work\w*|come)\b.{0,30}\b(on-?site|in[ -]office|in[ -]person|hybrid)\b/,
   // Money
   /salar(y|ies)|compensation|\bcomp (expect|range|requirement|target)|\btotal comp\b|remunerat|\bwages?\b|\bpay\b|\bctc\b|\bote\b|\bincome\b|\bstipend\b|(hourly|daily|day|bill|billing|your|desired|expected|target|minimum|contract)( \w+)? rate\b|rate expect|how much.{0,40}(earn|make|paid)|(financial|money|monetary|package) expect|(expected|current|desired) (package|earnings|bonus)/,
-  // Consent, terms and signatures
-  /consent|\bagree|acknowledg|\bterms\b|privacy|\bpolicy\b|\bgdpr\b|\bccpa\b|data (process|protect|retention)|\bcertify\b|\battest|\baffirm\b|\bhereby\b|declaration|\bdeclare\b|\bi (understand|confirm|accept|authori[sz]e|have read|give|permit|allow|certify)\b|\bauthori[sz]e\b|permission|\bby (checking|clicking|ticking|selecting|signing|submitting|providing|applying|typing)\b|true,? (and|&) |accurate (and|&) |(true|accurate|complete|correct) to the best/,
-  /signature|\be-?sign|\bsign (here|below)|type your (full |legal )*name|\binitials?\b|arbitrat|non-? ?(compete|disclosure|solicit)|\bnda\b|restrictive covenant|conflicts? of interest|\bwaive|code of conduct/,
-  /\bopt[ -]?(in|out)\b|talent (community|pool|network)|job alerts|newsletter|text messages?|\bsms\b|whatsapp|marketing (e-?mails?|communications?|messages?|materials?)|receive.{0,30}(e-?mails?|updates?|communications?|messages?|calls)|(may|can) (we|i) (contact|keep|share|store|record)|contact me|(keep|retain|store|share) my\b/,
+  CONSENT,
   // Legal age, and titles that give away gender or marriage
   /\b(1[68]|21)\b.{0,12}(years|older|over|age)|(over|least|above) (the age of )?(1[68]|21)\b|\blegal(ly)? (\w+ )?age\b|\bage to work\b|\bworking age\b|\bminimum age\b|salutation|honorific/,
   // The same subjects in German, French, Spanish and Portuguese

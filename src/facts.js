@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { jobKey, loadProfile } from './store.js';
 import { change, read } from './jobs/files.js';
-import { isPersonal, needsPerson, norm } from './rules.js';
+import { CONSENT, isPersonal, needsPerson, norm } from './rules.js';
 import { SECRET } from './signin.js';
 import { loadStanding, saveStanding, standingAnswer } from './standing.js';
 
@@ -53,9 +53,10 @@ export function jobAnswers(url) {
   return { asked: mine.length, open: mine.filter((q) => !q.answered_at).length, answers: Object.fromEntries(mine.filter((q) => q.answered_at).map((q) => [q.question, q.answer])) };
 }
 // With nobody there, code decides what the person said: only the exact question they were asked, with the exact answer they gave.
+// Never for terms or signatures: "I agree" says nothing about what they would be agreeing to.
 export function saidBefore(url, given) {
   const was = new Map(Object.entries(jobAnswers(url).answers).map(([q, a]) => [norm(q), norm(a)]));
-  return Object.keys(given).filter((id) => [id, id.split(' / ').at(-1)].some((x) => was.has(norm(x)) && was.get(norm(x)) === norm([].concat(given[id]).join(', '))));
+  return Object.keys(given).filter((id) => !CONSENT.test(id) && [id, id.split(' / ').at(-1)].some((x) => was.has(norm(x)) && was.get(norm(x)) === norm([].concat(given[id]).join(', '))));
 }
 export function doneWaiting(url) {
   const key = keyOf(url);

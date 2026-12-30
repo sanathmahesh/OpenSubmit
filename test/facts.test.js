@@ -97,3 +97,10 @@ test('the tick on the tracker page works in Chrome, and is off to begin with', a
     await tick.waitFor({ state: 'detached' }); assert.equal(loadStanding().sponsorship, 'Yes'); assert.equal(openQuestions().length, 1);
   } finally { await b.close(); t.stop(); }
 });
+
+test('with nobody there, a kept answer counts as the person\'s own, but never for terms or a signature', async () => {
+  const { saidBefore } = await import('../src/facts.js'); const url = 'https://a.com/said'; const PAY = 'What are your salary expectations?';
+  const asked = askLater({ url, questions: [PAY, 'I agree'] }).waiting; saveAnswers(Object.fromEntries(asked.map((x) => [x.id, x.question === PAY ? '90000' : 'Yes'])));
+  assert.deepEqual(saidBefore(url, { [PAY]: '90000', 'I agree': 'Yes', 'Arbitration Agreement / I agree': 'Yes' }), [PAY]);
+  assert.deepEqual(saidBefore(url, { [PAY]: '95000' }), []); assert.deepEqual(saidBefore('https://a.com/other', { [PAY]: '90000' }), []);
+});
