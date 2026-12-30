@@ -26,22 +26,29 @@ export const saveConfig = (c) => writeJson(file('config.json'), { ...loadConfig(
 
 // Remembers answers to ordinary questions so nobody is asked twice.
 // Sensitive questions are never remembered.
-export const savedAnswer = (label) => (needsPerson(label) ? undefined : readJson('answers.json', {})[norm(label)]);
-export const rememberAnswer = (label, value) => {
-  if (needsPerson(label) || value === '' || value == null) return;
+export const savedAnswer = (f) => (needsPerson(f) ? undefined : readJson('answers.json', {})[norm(f.label)]);
+export const rememberAnswer = (f, value) => {
+  if (needsPerson(f) || value === '' || value == null) return;
   const a = readJson('answers.json', {});
-  a[norm(label)] = value;
+  a[norm(f.label)] = value;
   writeJson(file('answers.json'), a);
 };
 
 // One folder per application: exactly what was asked, what was answered and who answered it.
 const slug = (s) => norm(s).replace(/ /g, '-').slice(0, 60) || 'job';
-export const jobKey = (url) => { const u = new URL(url); return u.host + u.pathname.replace(/\/apply(\/.*)?$/i, '').replace(/\/$/, ''); };
+export const jobKey = (url) => {
+  const u = new URL(url);
+  let p = u.pathname.replace(/\/apply(\/.*)?$/i, '').replace(/\/$/, '');
+  // The same Workday job has several links: with or without a language, and under /job/ or /details/.
+  if (/\.myworkday(jobs|site)\.com$/i.test(u.host)) p = p.replace(/^\/[a-z]{2}-[a-z]{2}(?=\/)/i, '').replace(/\/(job|details)\/(.*\/)?/i, '/job/');
+  return u.host + p;
+};
 
 export class AppLog {
   constructor(url, title) {
     const stamp = new Date().toISOString().slice(0, 10);
-    this.dir = path.join(home(), 'applications', `${stamp}-${slug(new URL(url).host.split('.')[0])}-${slug(title)}-${crypto.createHash('sha1').update(jobKey(url)).digest('hex').slice(0, 6)}`);
+    const before = listApplications().find((r) => r.key === jobKey(url)); // carry on in the same folder on another day
+    this.dir = before?.dir || path.join(home(), 'applications', `${stamp}-${slug(new URL(url).host.split('.')[0])}-${slug(title)}-${crypto.createHash('sha1').update(jobKey(url)).digest('hex').slice(0, 6)}`);
     this.rec = readJsonAt(path.join(this.dir, 'application.json')) || {
       job: title, url, key: jobKey(url), started: new Date().toISOString(), status: 'started', pages: {}, events: [],
     };
@@ -50,10 +57,11 @@ export class AppLog {
   save() { writeJson(path.join(this.dir, 'application.json'), this.rec); }
   event(what, detail) { this.rec.events.push({ at: new Date().toISOString(), what, ...(detail ? { detail } : {}) }); this.save(); }
   page(step, fields, who) {
+    const old = Object.fromEntries((this.rec.pages[step || 'form'] || []).map((x) => [x.question, x]));
     this.rec.pages[step || 'form'] = fields.map((f) => ({
       question: f.id,
-      answer: isPersonal(f.label) && f.value ? '[answered, not saved]' : f.value,
-      answered_by: f.value ? who[f.id] || 'you, or already on the page' : 'left blank',
+      answer: isPersonal(f) && f.value ? '[answered, not saved]' : f.value,
+      answered_by: f.value ? who[f.id] || (old[f.id]?.answer === f.value && old[f.id].answered_by) || 'you, or already on the page' : 'left blank',
       ...(f.required ? { required: true } : {}),
     }));
     this.save();
@@ -67,6 +75,8 @@ export const listApplications = () => {
   if (!fs.existsSync(d)) return [];
   return fs.readdirSync(d).sort().reverse().map((n) => ({ dir: path.join(d, n), ...readJsonAt(path.join(d, n, 'application.json')) })).filter((r) => r.key);
 };
+// Submit was pressed but no confirmation was seen. Never press it again without the person looking.
+export const maybeSubmitted = (url) => listApplications().find((r) => r.key === jobKey(url) && r.status === 'unclear');
 export const alreadySubmitted = (url) => listApplications().find((r) => r.key === jobKey(url) && r.status === 'submitted');
 
 // Looks for things worth a second look across every application.

@@ -65,10 +65,12 @@ test('a whole application, start to finish', async (t) => {
   });
 
   await t.test('page 3: visa and personal questions are never answered by the AI alone', async () => {
+    const E2 = 'Please check one of the boxes below:';
+    assert.ok(v.questions.find((q) => q.id === E2).ask_user);
     const visa = v.questions.find((q) => /sponsorship/.test(q.id)).id;
     const r = await h.fill({ [visa]: 'No', Gender: 'Man', 'Which languages do you use?': ['Python', 'Java'], 'Why do you want this job?': 'I like fixing forms.' });
     assert.deepEqual(r.ask_user.sort(), ['Gender', visa].sort());
-    const r2 = await h.fill({ [visa]: 'No', Gender: 'Decline to say' }, { confirmed: [visa, 'Gender'] });
+    const r2 = await h.fill({ [visa]: 'No', Gender: 'Decline to say', [E2]: 'I do not want to answer' }, { confirmed: [visa, 'Gender', E2] });
     assert.deepEqual(r2.problems, []);
     v = await h.next(); assert.equal(v.state, 'review');
   });
@@ -92,6 +94,8 @@ test('a whole application, start to finish', async (t) => {
     assert.equal(all.find((f) => /sponsorship/.test(f.question)).answered_by, 'you');
     assert.equal(all.find((f) => /Why do you/.test(f.question)).answered_by, 'your AI');
     assert.equal(all.find((f) => f.question === 'Gender').answer, '[answered, not saved]');
+    assert.equal(all.find((f) => /boxes below/.test(f.question)).answer, '[answered, not saved]');
+    assert.doesNotMatch(JSON.stringify(r), /Decline to say|do not want to answer/);
     assert.ok(fs.existsSync(path.join(r.dir, 'before-submit.png')));
     assert.equal((await h.open(url)).state, 'already_applied');
     const saved = JSON.parse(fs.readFileSync(path.join(process.env.OPENSUBMIT_HOME, 'answers.json')));

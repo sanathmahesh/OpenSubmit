@@ -11,6 +11,15 @@ export function scanPage(arg = {}) {
     // Tiny boxes are left alone: a person cannot see them, so they are not a question for a person.
     return r.width > 4 && r.height > 4 && s.visibility !== 'hidden' && s.display !== 'none';
   };
+  // Boxes a person cannot see are bait for robots: see-through, off the page, or hidden from screen readers.
+  const trap = (el) => {
+    const r = box(el);
+    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || el.closest('[aria-hidden="true"]')) return true;
+    if (el.getAttribute('role') === 'combobox') return false; // some list boxes fade their typing area out once something is chosen
+    let o = 1;
+    for (let p = el; p; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
+    return o < 0.1;
+  };
   const byIds = (ids) => clean((ids || '').split(/\s+/).map((i) => document.getElementById(i)?.innerText || '').join(' '));
   const formField = (el) => el.closest('[data-automation-id^="formField"], fieldset, .field, .form-field');
   const labelEl = (el) => (el.labels && el.labels[0]) || null;
@@ -45,6 +54,7 @@ export function scanPage(arg = {}) {
     /\brequired\b/i.test(el.getAttribute('aria-label') || '');
 
   const fields = [];
+  let code = false;
   const seen = new Set();
   const add = (el, type, rawLabel, extra = {}) => {
     const label = clean(rawLabel);
@@ -79,12 +89,13 @@ export function scanPage(arg = {}) {
     if (el.disabled || type === 'hidden' || type === 'submit' || type === 'button' && el.tagName === 'INPUT') continue;
 
     if (type === 'password') continue; // never listed, never filled
+    if (el.autocomplete === 'one-time-code' || (type !== 'checkbox' && type !== 'radio' && /one.?time (pass)?code|verification code|security code|passcode|\botp\b/i.test(labelOf(el)))) { code ||= shown(el); continue; }
 
     if (type === 'file') {
       add(el, 'file', clean(labelOf(el)).replace(/^(drop files here|select files?)$/i, '') || sectionOf(el) || 'Upload');
       const f = fields.at(-1);
       const zone = el.closest('[role="group"]') || el.parentElement;
-      if (f) f.value = (el.files && el.files[0]?.name) || (zone?.innerText.match(/[\w ()-]+\.(pdf|docx?|txt)/i) || [''])[0];
+      if (f) f.value = (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
       continue;
     }
 
@@ -128,7 +139,7 @@ export function scanPage(arg = {}) {
       continue;
     }
 
-    if (!shown(el)) continue;
+    if (!shown(el) || trap(el)) continue;
 
     if (el.tagName === 'SELECT') {
       add(el, 'select', labelOf(el), { options: [...el.options].map((o) => clean(o.text)).filter((t) => t && !/^(select|choose)( one)?\b/i.test(t)) });
@@ -161,12 +172,14 @@ export function scanPage(arg = {}) {
 
   const body = document.body.innerText;
   const step = clean((document.querySelector('[data-automation-id="progressBarActiveStep"]') || document.querySelector('[aria-current="step"]'))?.innerText).replace(/^current step \d+ of \d+ ?/i, '');
-  const captcha = [...document.querySelectorAll('iframe')].some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && box(f).height > 40 && box(f).width > 40);
+  const captcha = [...document.querySelectorAll('iframe')].some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && !/size=invisible/i.test(f.src) && getComputedStyle(f).visibility !== 'hidden' && box(f).height > 40 && box(f).width > 40);
   let kind = 'unknown';
   if (/page you are looking for doesn.t exist|no longer accepting|job is no longer|position has been filled/i.test(body)) kind = 'closed';
+  else if (/you(.ve| have)? (already|previously) applied|already (applied|submitted an application) (to|for) this/i.test(body)) kind = 'already_applied';
   else if (/application (was |has been )?(submitted|received)|thank(s| you) for (applying|your application)/i.test(body) && !fields.length) kind = 'submitted';
   else if (captcha) kind = 'captcha';
-  else if ([...document.querySelectorAll('input[type="password"]')].some(shown)) kind = 'login';
+  else if ([...document.querySelectorAll('input[type="password"]')].some(shown) || code) kind = 'login';
+  else if (!fields.length && has(/^(sign in|log in|continue|sign up) with (email|google|apple|linkedin)/i) || /verify your (account|email)|verification email/i.test(body) && !fields.length) kind = 'login';
   else if (/^review$/i.test(step)) kind = 'review';
   else if (has(/^apply manually$/i)) kind = 'apply_choice';
   else if (fields.some((f) => f.type !== 'search' || f.required)) kind = 'form';
@@ -232,4 +245,44 @@ export function emptySpot() {
     }
   }
   return { x: 5, y: 5 };
+}
+
+// Finds everything on the page that shows an answer about gender, race, disability and so on,
+// and tags it so the picture is taken with those parts blacked out. When unsure it covers more, not less.
+export function tagPersonal({ source, values }) {
+  const re = new RegExp(source, 'i');
+  const known = new Set(values);
+  const flat = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  const cover = (el) => {
+    while (el.parentElement && el.parentElement !== document.body && el.getBoundingClientRect().height < 1) el = el.parentElement;
+    el.setAttribute('data-opensubmit-private', '1');
+  };
+  document.querySelectorAll('[data-opensubmit-private]').forEach((e) => e.removeAttribute('data-opensubmit-private'));
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const text = flat(walk.currentNode.nodeValue);
+    const el = walk.currentNode.parentElement;
+    if (!text || !el || el.closest('script, style, noscript, template')) continue;
+    if (known.has(text)) cover(el);
+    if (!re.test(text)) continue;
+    const field = el.closest('[data-automation-id^="formField"], fieldset, .field, .form-field, tr, li');
+    if (field) { cover(field); continue; }
+    if (text.length > 300) continue; // a long legal paragraph is not an answer
+    let p = el;
+    const only = flat(el.innerText).replace(/\s*\*$/, '');
+    while (p.parentElement && p !== document.body && flat(p.innerText).replace(/\s*\*$/, '') === only && !p.querySelector('input, select, textarea, button')) p = p.parentElement;
+    cover(p);
+  }
+}
+
+// Says no to a cookie banner, because it can sit on top of the form. Never says yes for the person.
+export function declineCookies() {
+  for (const b of document.querySelectorAll('button, a[role="button"]')) {
+    if (!/^(decline|decline all|reject|reject all|reject all cookies|decline cookies|only necessary|necessary only|use necessary cookies only)$/i.test(b.innerText.trim()) || b.getBoundingClientRect().height < 5) continue;
+    for (let p = b.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (p.innerText.length > 3000) break;
+      if (/cookie/i.test(p.innerText)) { b.click(); return true; }
+    }
+  }
+  return false;
 }
