@@ -53,10 +53,8 @@ const run = async () => {
     if (arg !== 'on') return say(`Auto-submit is ${store.loadConfig().auto_submit ? 'on' : 'off'}. Use "auto-submit on" or "auto-submit off".`);
     // Only a person can switch this on, so an AI running commands for them can't.
     if (!process.stdin.isTTY) { process.exitCode = 1; return say('Only you can switch auto-submit on. Run this yourself in a terminal.'); }
-    const yes = await person((ask) => ask('OpenSubmit will send applications without you pressing Submit. Type yes to switch it on: '));
-    if (yes.trim().toLowerCase() !== 'yes') return say('Left off.');
-    store.saveConfig({ auto_submit: true });
-    return say('Auto-submit is on. It still stops if anything is blank, wrong or needs you.');
+    const { askAutoSubmit } = await import('./setup.js');
+    return person((ask) => askAutoSubmit(say, ask));
   }
   if (['auto-login', 'accounts', 'sign-out'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
   if (cmd === 'log') {

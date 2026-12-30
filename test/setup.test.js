@@ -85,3 +85,11 @@ test('visa and personal questions: saved once, skippable, and only real choices 
     assert.deepEqual(loadStanding(), { country: 'United States', sponsorship: 'No' });
   } finally { if (before === undefined) delete process.env.OPENSUBMIT_HOME; else process.env.OPENSUBMIT_HOME = before; fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('setup offers auto-submit, and only the word yes switches it on', async () => {
+  const { loadConfig } = await import('../src/store.js');
+  for (const [reply, on] of [['', false], ['y', false], ['no', false], ['1', false], [' Yes ', true]]) {
+    await setup.askAutoSubmit(() => {}, async () => reply);
+    assert.equal(loadConfig().auto_submit, on, `"${reply}"`);
+  }
+});
