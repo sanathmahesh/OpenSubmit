@@ -1,6 +1,7 @@
 // Works through the best jobs one at a time. This only hands out jobs and keeps count:
 // filling and Submit stay in the harness, with all of its checks and the person's auto-submit switch.
-import { jobKey, listApplications, loadConfig } from '../store.js';
+import { jobKey, loadConfig } from '../store.js';
+import { everyApplication } from '../tracker/data.js';
 import { change, read } from './files.js';
 import { company, sameTitle } from './match.js';
 import { fillIn, ranked } from './find.js';
@@ -15,8 +16,8 @@ const COUNTS = new Set(['taken', 'submitted', 'unclear', 'refused', 'ready', 'ne
 const HELD = new Set([...COUNTS, 'waiting']);
 const key = (u) => { try { return jobKey(u); } catch { return u; } };
 
-// What the application log says wins over what the AI says.
-const applications = () => new Map(listApplications().map((r) => [r.key, r]).reverse());
+// What the application log or the person says wins over what the AI says.
+const applications = () => new Map(everyApplication().map((r) => [r.key, r]).reverse());
 const truth = (entry, apps) => { const a = apps.get(entry.key); return a && ['submitted', 'unclear', 'refused'].includes(a.status) ? a.status : entry.state; };
 
 export function batchStatus({ now = Date.now(), search = need() } = {}) {
@@ -27,7 +28,7 @@ export function batchStatus({ now = Date.now(), search = need() } = {}) {
 
 function picks(search, { queue, apps }, now) {
   const done = new Set(queue.map((q) => q.id));
-  const sent = [...queue.filter((q) => HELD.has(q.state)), ...[...apps.values()].filter((a) => !queue.some((q) => q.key === a.key)).map((a) => ({ title: a.job, company: '', at: Date.parse(a.started) }))];
+  const sent = [...queue.filter((q) => HELD.has(q.state)), ...[...apps.values()].filter((a) => !queue.some((q) => q.key === a.key)).map((a) => ({ title: a.job, company: a.company || '', at: Date.parse(a.started) }))];
   return ranked({ search, now }).filter((j) => j.score >= search.match_threshold && j.direct && !neverOpen(j.url) && !done.has(j.id) && !(j.urls || [j.url]).some((u) => apps.has(key(u))))
     // The same job title at one company goes out once, even if it is listed in five cities.
     .filter((j) => !sent.some((q) => q.company && company(q.company) === company(j.company) && sameTitle(q.title, j.title)))

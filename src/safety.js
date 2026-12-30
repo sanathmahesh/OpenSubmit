@@ -6,7 +6,7 @@ import { home } from './store.js';
 
 // The tests use fake pages on this computer. A real job link never points here.
 const testing = () => process.env.OPENSUBMIT_HEADLESS === '1';
-const KNOWN = ['myworkdayjobs.com', 'myworkdaysite.com', 'myworkday.com', 'workday.com', 'greenhouse.io', 'lever.co', 'ashbyhq.com', 'icims.com', 'smartrecruiters.com', 'linkedin.com', 'taleo.net'];
+const KNOWN = ['myworkdayjobs.com', 'myworkdaysite.com', 'myworkday.com', 'workday.com', 'greenhouse.io', 'lever.co', 'ashbyhq.com', 'icims.com', 'smartrecruiters.com', 'workable.com', 'linkedin.com', 'taleo.net'];
 const NAMES = ['myworkday', 'greenhouse-io', 'ashbyhq', 'smartrecruiters', 'icims'];
 const SIGN_IN_SITES = ['accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com', 'login.live.com', 'www.linkedin.com', 'linkedin.com'];
 

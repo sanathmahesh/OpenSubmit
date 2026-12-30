@@ -21,6 +21,7 @@ opensubmit profile            show your saved profile
 opensubmit answers            your saved visa, salary and personal answers
 opensubmit facts              what you told it that isn't in your resume (--forget "the question")
 opensubmit tailoring          how freely your AI may fit your resume to each job
+opensubmit tracker            every application and its status, on a page only you can open
 opensubmit log                what you applied to, and what looks off
 opensubmit auto-login on      make Workday accounts and sign in by itself
 opensubmit accounts           which accounts it has (save, show or forget one with its job link)
@@ -59,6 +60,7 @@ const run = async () => {
     return person((ask) => askAutoSubmit(say, ask));
   }
   if (['auto-login', 'accounts', 'sign-out'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
+  if (cmd === 'tracker') return (await import('./tracker/server.js')).trackerCommand(say);
   if (cmd === 'log') {
     const all = store.listApplications();
     if (!all.length) say('No applications yet.');

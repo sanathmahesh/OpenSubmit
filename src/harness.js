@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
-import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, locationOf, datePart } from './sites/index.js';
+import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, pickPlace, locationOf, datePart } from './sites/index.js';
 import { standingAnswer, standingConsent } from './standing.js';
 import { documentFor, keepPosting, readPosting, wrongDocument } from './tailor/documents.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
@@ -44,7 +44,7 @@ const sameText = (page, want) => {
 // Some sites show the file name in capitals.
 const sameFile = (page, file) => page.toLowerCase().includes(path.basename(String(file)).toLowerCase());
 // Ways to say "take me to the form". Never "apply with ..." or "easy apply", which can send something straight away.
-export const APPLY = "^(apply|apply (now|here|online|today)|apply (for|to) (this |the )?(job|position|role|opening|vacancy|opportunity)( now)?|apply on (the )?(company|employer)('s)?( web)? ?site|start (my |your |an |the )?application|begin application|i.?m interested)$";
+export const APPLY = "^(apply|apply (now|here|online|today)|apply (for|to) (this |the )?(job|position|role|opening|vacancy|opportunity)( now| online)?|apply on (the )?(company|employer)('s)?( web)? ?site|start (my |your |an |the )?application|begin application|i.?m interested)$";
 // Ways to say "next page". Anything that also talks about sending is left alone.
 export const NEXT = '^(?!.*(\\bsubm|\\bsend|\\bfinish|\\bfinali|\\bcomplet|\\bconfirm|\\bplace|\\bapply|\\bpay))(next|continue|proceed|save (and|&) (next|continue|proceed)|(next|continue to|proceed to|go to)( the)?( next)? (step|page|section)|continue to [\\w ]{3,40}|next: [\\w ]{3,40})( ?[>\u2192\u203a\u00bb]+)?$';
 const SUBMIT = /^submit( application)?$/i;
@@ -74,10 +74,11 @@ const guardOn = (final) => {
   const re = new RegExp(final, 'i');
   window.__opensubmitGuard ||= (e) => {
     if (e.type === 'click') {
-      const b = e.target.closest?.('button, input, a, [role="button"]');
+      // Inside a web component the window only hears that the component was clicked, so look at the whole path.
+      const b = e.composedPath().find((x) => x.matches?.('button, input, a, [role="button"]'));
       if (!b) return;
       const sends = b.type === 'submit' && !b.matches('[aria-haspopup], [role="option"], [data-opensubmit]');
-      if (!sends && !re.test((b.innerText || (/^(submit|button)$/.test(b.type) && b.value) || '').trim())) return;
+      if (!sends && !re.test((b.dataset.osLabel || b.innerText || (/^(submit|button)$/.test(b.type) && b.value) || '').trim())) return;
     }
     e.preventDefault(); e.stopImmediatePropagation();
   };
@@ -87,7 +88,7 @@ const guardOff = () => { for (const t of ['click', 'submit']) window.removeEvent
 // Is this button, whatever it says, really the one that sends the application?
 export const sendsIt = (el, { final, next }) => {
   const re = new RegExp(final, 'i'); const at = (n) => el.getAttribute(n) || '';
-  if ([el.innerText, at('aria-label'), at('title'), at('value')].some((x) => re.test((x || '').trim()))) return true;
+  if ([el.innerText, at('data-os-label'), at('aria-label'), at('title'), at('value')].some((x) => re.test((x || '').trim()))) return true;
   if (/submit.?app|final|finish/i.test(['id', 'name', 'formaction', 'data-automation-id', 'data-testid'].map(at).join(' '))) return true;
   if (!next) return false;
   const now = document.querySelector('[data-automation-id="progressBarActiveStep"], [aria-current="step"]');
@@ -186,7 +187,7 @@ export class Harness {
         calm = now === last && !s.loading ? calm + 1 : 0; last = now;
         if (calm >= (before ? 48 : 12)) return s; // after a click, a slow site gets 12 seconds to answer
       }
-      if (s && s.kind !== 'unknown' && (!before || s.kind !== before.kind || s.step !== before.step || s.url !== before.url || s.errors.length)) return this.still();
+      if (s && (s.kind !== 'unknown' || (await this.page.evaluate(embeddedForm))) && (!before || s.kind !== before.kind || s.step !== before.step || s.url !== before.url || s.errors.length)) return this.still();
     }
     return this.scan();
   }
@@ -228,8 +229,7 @@ export class Harness {
     if (!landed.url) { await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The link led somewhere else, so it was closed: ${landed.why}. Tell the user.`, questions: [] }; }
     let s = await this.settle();
     this.landedOn = null;
-    const inner = await this.page.evaluate(embeddedForm);
-    if (inner && checkLink(inner).url && s.kind !== 'closed') { await this.page.goto(inner, { waitUntil: 'load' }); s = await this.settle(); }
+    s = await this.unframe(s);
     this.job = s.heading || s.title;
     const posting = await readPosting(this.page);
     s = await this.reach(s);
@@ -237,6 +237,14 @@ export class Harness {
     if (bad) return bad;
     if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); keepPosting(this.log, posting); if (this.landedOn) this.log.alsoAt(this.landedOn); }
     return this.view(s);
+  }
+  // A form shown in a frame is opened by itself, because scanPage only reads the top page.
+  async unframe(s) {
+    if (this.started) return s; // leaving the page would lose what was filled in
+    const inner = await this.page.evaluate(embeddedForm);
+    if (!inner || !checkLink(inner).url || s.kind === 'closed') return s;
+    await this.page.goto(inner, { waitUntil: 'load' });
+    return this.settle();
   }
   // From the job page to the form. Also used after the person signs in, because some sites send them back to the start.
   async reach(s) {
@@ -265,7 +273,8 @@ export class Harness {
   }
   async reachForm(s) {
     if (s.kind === 'job' && this.started) return s; // an Apply button after the form may be the one that sends it
-    if (s.kind === 'job') { await this.press(APPLY); s = await this.settle(s); }
+    s = await this.unframe(s);
+    if (s.kind === 'job') { await this.press(APPLY); s = await this.unframe(await this.settle(s)); }
     if (s.kind === 'apply_choice') { await this.press('^apply manually$'); s = await this.settle(s); }
     return s;
   }
@@ -361,7 +370,13 @@ export class Harness {
     }
     if (f.yesno) return fillYesNo(this, f, value);
     let picked;
-    if (f.type === 'text' || f.type === 'long_text') { await at('field').fill(String(value)); await at('field').blur(); }
+    if (f.type === 'text' || f.type === 'long_text') {
+      if (f.format && !new RegExp(`^${f.format.replace(/[MDY]/g, '\\d')}$`).test(String(value))) return { ok: false, why: `write the date as ${f.format}` };
+      await at('field').fill(String(value));
+      // Boxes that shape a date as it is typed ignore text that arrives all at once.
+      if (f.format && (await at('field').inputValue()) !== String(value)) { await at('field').click(); await at('field').fill(''); await at('field').pressSequentially(String(value), { delay: 30 }); }
+      await at('field').blur();
+    }
     else if (f.type === 'select') {
       const o = pick(value, f.options);
       if (!o) return { ok: false, why: 'not one of the options', ...closest(value, f.options) };
@@ -536,7 +551,9 @@ export class Harness {
     let s = await this.scan();
     if (stuck(s)) return this.fill({});
     const rows = async (re, count) => {
-      const secs = () => [...new Set(s.fields.map((f) => f.section).filter((x) => re.test(x)))];
+      // By number, not by place: Workable puts a new entry above the ones already saved.
+      const nth = (x) => Number(x.match(/\d+/)?.[0] || 0);
+      const secs = () => [...new Set(s.fields.map((f) => f.section).filter((x) => re.test(x)))].sort((x, y) => nth(x) - nth(y));
       const parent = s.buttons.find((b) => /^add( another)?$/i.test(b.text) && re.test(b.section))?.section;
       while (secs().length < count && parent) {
         const n = secs().length;
@@ -557,7 +574,7 @@ export class Harness {
       [/^e-?mail/i, p.email], [/^(mobile |cell )?phone( number)?$/i, p.phone], [/^(street )?address( line 1)?$/i, p.address], [/^city/i, p.city],
       [/^(state|province)\b/i, p.state], [/^country( code| ?\/ ?(region|territory))?$/i, p.country], [/^(zip|postal)/i, p.zip], [/linkedin/i, p.linkedin], [/github/i, p.github], [/^(website|portfolio|personal site)/i, p.website],
     ];
-    const jobMap = [[/title/i, 'title'], [/^(company|employer)/i, 'company'], [/^location/i, 'location'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to'], [/description/i, 'description']];
+    const jobMap = [[/title/i, 'title'], [/^(company|employer)/i, 'company'], [/^location/i, 'location'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to'], [/description|^summary$/i, 'description']];
     const eduMap = [[/school|university|institution/i, 'school'], [/^degree/i, 'degree'], [/field of study|major|discipline/i, 'field'], [/gpa|overall result/i, 'gpa'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to']];
     // A row that already holds another job or school is left alone, so two of them never get mixed.
     const taken = new Set(s.fields.filter((f) => {
@@ -575,9 +592,12 @@ export class Harness {
         const m = map.find(([re]) => re.test(f.label)); if (!m || (m[1] === 'to' && data.current)) continue;
         let v = data[m[1]]; if (f.type === 'date' && f.format === 'YYYY' && v) v = String(v).slice(-4);
         v = datePart(f.label, v);
+        if (/^MM.YYYY$/.test(f.format || '') && /^\d{4}$/.test(v || '')) continue; // the profile has only the year, and a month is never made up
         if (!/YYYY/.test(v || '')) set(f, v);
       } else if (f.type === 'file' && /resume|\bcv\b|^upload$/i.test(`${f.section} ${f.label}`) && !/cover letter|transcript/i.test(f.label)) set(f, p.resume);
-      else if (isLocation(f.label)) set(f, locationOf(p));
+      // The phone box guesses a country by itself, and a wrong guess makes the number wrong.
+      else if (f.type === 'list' && /^country code$/i.test(f.label) && p.country && !pickPlace(f.label, p.country, [f.value])) a[f.id] = p.country;
+      else if (isLocation(f.label) || (f.type === 'list' && /^city$/i.test(f.label))) set(f, locationOf(p));
       else if (!/referenc|emergency|manager|supervisor|relative|spouse|dependent/i.test(f.section)) { const m = contact.find(([re]) => re.test(f.label)); if (m) set(f, m[1]); }
     }
     const standing = [];
@@ -592,7 +612,20 @@ export class Harness {
     }
     // The person gave one OK for ordinary terms, so the log keeps the exact words that were agreed to.
     for (const f of s.fields) if (a[f.id] === 'yes' && f.type === 'checkbox' && standing.includes(f.id) && out.filled.includes(f.id)) this.log?.event('agreed to', [f.label, f.about].filter(Boolean).join('\n'));
-    return out;
+    // Workable keeps an entry only once its own Save is pressed, and has one editor open at a time.
+    let saved = false;
+    for (const sec of [...new Set(s.fields.map((f) => f.section))].filter((x) => / \(not saved yet\)$/.test(x))) {
+      const ids = s.fields.filter((f) => f.section === sec).map((f) => f.id);
+      if (!ids.some((id) => out.filled.includes(id)) || out.problems.some((x) => ids.includes(x.id)) || out.still_needed.some((id) => ids.includes(id))) continue;
+      if (!(await this.press('^(save|update)$', sec))) continue;
+      await this.page.waitForTimeout(400);
+      if ((await this.scan()).fields.some((f) => f.section === sec)) { out.problems.push({ id: sec, why: 'the site did not save this entry' }); return out; }
+      ids.forEach((id) => { delete this.wanted[id]; });
+      saved = true;
+    }
+    if (!saved) return out;
+    const more = await this.autofill();
+    return { ...more, filled: [...new Set([...out.filled, ...more.filled])], ask_user: [...new Set([...out.ask_user, ...more.ask_user])], problems: [...out.problems, ...more.problems] };
   }
 
   async next() {

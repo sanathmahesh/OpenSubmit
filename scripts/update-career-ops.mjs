@@ -59,6 +59,14 @@ fs.writeFileSync(path.join(to, 'boards.tsv.gz'), zlib.gzipSync(rows.join('\n'), 
 fs.copyFileSync(path.join(from, 'LICENSE'), path.join(to, 'LICENSE'));
 fs.copyFileSync(path.join(from, 'employers/LICENSE'), path.join(to, 'BOARDS-LICENSE'));
 fs.copyFileSync(path.join(from, 'employers/THIRD_PARTY_NOTICES.md'), path.join(to, 'BOARDS-THIRD-PARTY-NOTICES.md'));
+// The names of the application statuses, turned from YAML into JSON so nothing extra has to be installed to read them.
+const states = fs.readFileSync(path.join(from, 'templates/states.yml'), 'utf8').split(/^ {2}- id: /m).slice(1).map((b) => ({
+  id: b.split('\n')[0].trim(), label: /^ {4}label: (.+)$/m.exec(b)[1].trim(),
+  aliases: /^ {4}aliases: \[(.*)\]$/m.exec(b)[1].split(',').map((s) => s.trim().replace(/^"|"$/g, '')).filter(Boolean),
+}));
+if (!states.some((s) => s.id === 'applied')) throw new Error('templates/states.yml has changed. Check it by hand.');
+fs.mkdirSync(path.join(to, 'templates'), { recursive: true });
+fs.writeFileSync(path.join(to, 'templates/states.json'), `${JSON.stringify(states, null, 1)}\n`);
 const commit = execFileSync('git', ['-C', from, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 fs.writeFileSync(path.join(to, 'README.md'), `# From career-ops
 
@@ -67,6 +75,6 @@ Copied from https://github.com/career-ops-hq/career-ops at commit \`${commit}\` 
 - The code is under the MIT license in \`LICENSE\`.
 - \`boards.tsv.gz\` is the Employer registry by the career-ops contributors, CC BY 4.0, https://github.com/career-ops-hq/career-ops. See \`BOARDS-LICENSE\` and \`BOARDS-THIRD-PARTY-NOTICES.md\`.
 
-Changes: only the readers and page designs OpenSubmit uses are here. The employer list keeps the job system, address and name of each board, without retired boards or boards on ${[...SKIP].join(', ')}. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The hosted career-ops job map is not used.
+Changes: only the readers and page designs OpenSubmit uses are here. The employer list keeps the job system, address and name of each board, without retired boards or boards on ${[...SKIP].join(', ')}. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The application statuses in \`templates/states.json\` are \`templates/states.yml\`, kept as JSON. The hosted career-ops job map is not used.
 `);
 console.log(`${rows.length} boards on ${systems.size} job systems, ${FEEDS.length} feeds, ${seen.size} files, ${Math.round(fs.statSync(path.join(to, 'boards.tsv.gz')).size / 1024)} KB of boards`);

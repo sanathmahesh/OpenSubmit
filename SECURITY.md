@@ -19,6 +19,11 @@ Everything is in the `.opensubmit` folder in the person's home folder. It is not
 - `jobs/facts.json` and `jobs/questions.json`: facts the person gave when asked, and questions still open. A visa or pay answer given this way stays there until that job is finished, and the AI sees it. Personal questions are never put there
 - `jobs/learned.json`: which steps worked on each site, as hashes of button and question names. A name could be guessed from its hash, but there are no answers in it
 - `applications/`: questions, answers and pictures of each application. Answers about gender, race, disability and veteran status are left out
+- `jobs/`: jobs found, plus the status and notes of each application
 - `browser/`: a Chrome profile, which includes sign-ins for job sites
 
 OpenSubmit never handles one-time codes. If the person turns on automatic sign-in, it makes a random password for each Workday account, keeps it in the system keychain (macOS Keychain, Windows Credential Manager, or Secret Service on Linux) and types it only on that company's site. Passwords never go to the AI, the log, pictures or error messages. This protects them from job sites and from the tools OpenSubmit gives the AI. It can't protect them from another program running as the same user, and an AI that may run any command on the computer is one of those. It has no server of its own. The AI a person connects sees their profile, resume text and the questions.
+
+## The applications page
+
+`opensubmit tracker` shows the log on a page served from the person's own computer. It listens on 127.0.0.1 only, on a new port each time. Reading anything needs a random key that is swapped for a link that works once, and is sent as a header, not a cookie. Requests that use another host name, or come from another site, are refused, so a website open in the same browser can't read it. Like the files themselves, it can't be protected from a program running as the same user, or from a browser extension the person allowed to read every page.

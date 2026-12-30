@@ -40,14 +40,14 @@ let ok='';let wait;w.oninput=()=>{ok='';clearTimeout(wait);wait=setTimeout(()=>{
 unit.onclick=()=>{menu.innerHTML='<div role=menu><div role=menuitem class=row>ICU</div><div role=menuitem class=row>ER</div></div>';menu.querySelectorAll('.row').forEach(r=>r.onclick=()=>{unit.textContent=r.textContent;menu.innerHTML=''})};
 document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===c)));
 next.onclick=()=>{document.body.innerHTML='<h2>Page two</h2><p>Favourite editor</p><input name=b1>'};</script>`;
-const shadow = `<title>Tinyco</title>${top}<h1>Shadow role</h1><x-form></x-form><script>const r=document.querySelector('x-form').attachShadow({mode:'open'});r.innerHTML='<style>button{padding:8px}</style><button type=button>Begin</button>';r.querySelector('button').onclick=()=>{r.innerHTML='<label for=n>Nickname</label><input id=n><label for=p>Password hint code</label><input id=p><button type=button>Submit</button>';r.querySelector('button').onclick=()=>window.__sent++}</script>`;
+const shadow = `<title>Tinyco</title>${top}<h1>Shadow role</h1><x-form></x-form><script>const r=document.querySelector('x-form').attachShadow({mode:'open'});r.innerHTML='<style>button{padding:8px}</style><button type=button>Begin</button>';r.querySelector('button').onclick=()=>{r.innerHTML='<label for=n>Nickname</label><input id=n>'+(/code/.test(location.pathname)?'<label for=p>Password hint code</label><input id=p>':'')+'<button type=button>Submit</button>';r.querySelector('button').onclick=()=>window.__sent++}</script>`;
 
 export const start = () => new Promise((r) => {
   const s = http.createServer((q, a) => {
     a.setHeader('content-type', 'text/html');
     const p = q.url.split('?')[0];
     const pages = { '/job': job.replace('LINK', "location.href='/apply'"), '/tab': job.replace('LINK', "window.open('/apply')"), '/trap': job.replace('LINK', "location.href='https://www.linkedin.com/x'").replace('Join us in this role', 'Join the team'),
-      '/apply': form, '/nurse': nurse, '/nurse-job': job.replace('LINK', "location.href='/nurse'").replaceAll('Test Engineer', 'Night Nurse').replace('Join us in this role', 'Join us as Night Nurse'), '/nurse-job2': job.replace('LINK', "location.href='/nurse?2'").replaceAll('Test Engineer', 'Day Nurse').replace('Join us in this role', 'Join us as Day Nurse'), '/shadow': shadow, '/framed': `<title>Framed</title>${top}<h1>Framed role</h1><p>Fill in the form below.</p><iframe src="/apply" width=900 height=700></iframe>` };
+      '/apply': form, '/nurse': nurse, '/nurse-job': job.replace('LINK', "location.href='/nurse'").replaceAll('Test Engineer', 'Night Nurse').replace('Join us in this role', 'Join us as Night Nurse'), '/nurse-job2': job.replace('LINK', "location.href='/nurse?2'").replaceAll('Test Engineer', 'Day Nurse').replace('Join us in this role', 'Join us as Day Nurse'), '/shadow': shadow, '/shadow-code': shadow, '/framed': `<title>Framed</title>${top}<h1>Framed role</h1><p>Fill in the form below.</p><iframe src="/apply" width=900 height=700></iframe>` };
     a.statusCode = pages[p] ? 200 : 404; a.end(pages[p] || '<h1>Not here</h1>');
   }).listen(0, '127.0.0.1', () => r({ url: `http://127.0.0.1:${s.address().port}`, stop: () => { s.closeAllConnections(); s.close(); } }));
 });
