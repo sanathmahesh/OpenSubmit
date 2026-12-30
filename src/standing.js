@@ -14,6 +14,7 @@ export const QUESTIONS = [
   { key: 'relocation', ask: 'Are you willing to move anywhere in that country for a job? Skip this if it depends on the job.', options: ['Yes', 'No'] },
   { key: 'salary', ask: 'What yearly salary do you want? Write it the way it should appear on forms, for example 120000.' },
   { key: 'background_check', ask: 'Are you willing to have a background check?', options: ['Yes', 'No'] },
+  { key: 'over_18', ask: 'Are you 18 or older?', options: ['Yes', 'No'] },
   { key: 'gender', ask: 'What is your gender?', options: ['Man', 'Woman', 'Non-binary', SKIP] },
   { key: 'race', ask: 'What is your race?', options: ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'Native Hawaiian or Other Pacific Islander', 'White', 'Two or more races', SKIP] },
   { key: 'hispanic', ask: 'Are you Hispanic or Latino?', options: ['Yes', 'No', SKIP] },
@@ -62,7 +63,9 @@ const SPONSOR = [
   /^(visa |employment |immigration )?sponsorship (required|needed)$/,
 ];
 const RELOCATE = [same(String.raw`(are|would) you (be )?(willing|open|able|prepared) to relocat(e|ing|ion)( for (this|the) (job|role|position|opportunity))?( if (needed|required|necessary))?WHERE`), /^willing to relocate$/];
-const CHECK = [/^(are|would) you (be )?(willing|prepared|able) to (undergo|have|complete|submit to|take|pass through|go through) (a |an )?(pre employment |standard |routine )?background (check|screening|investigation)( (if|as) .{0,40}| prior to .{0,30}| before .{0,30})?$/];
+const CHECK = [/^(are|would) you (be )?(willing|prepared|able) to (undergo|have|complete|submit to|submit|take|pass through|go through) (a |an )?(pre employment |standard |routine )?background (check|screening|investigation)( (if|as) .{0,40}| during the (hiring|application|recruitment|recruiting) process| prior to .{0,30}| before .{0,30})?$/];
+const ADULT = [/^are you (at least |over (the age of )?|above (the age of )?)?18( years)?( of age| old)?( or (older|over|above))?$/];
+const LEGAL_AGE = [same(String.raw`are you (of|over|at least) (the )?(legal|minimum legal|legal working|legal minimum) age( to work)?WHERE`)];
 const SALARY = /^((what (is|are) )?(your )?((desired|expected|target) (annual |yearly |base |annual base )?salary|(annual |yearly )?salary (expectations?|requirements?))( for this (role|position|job))?|salary (desired|expected))( \$?usd| \$| per year| annually| yearly)*$/;
 
 const flat = (s) => norm(String(s ?? '').normalize('NFKC').replace(/authoris/gi, 'authoriz').replace(/[$]/g, ' $ ')).replace(/[.](?=\s|$)/g, '').replace(/^(please (answer|indicate|select|confirm) )/, '').replace(/\s+/g, ' ').trim();
@@ -75,7 +78,7 @@ const yesNo = (answer, f) => {
   return oneOf(f.options, (o) => flat(o) === answer.toLowerCase());
 };
 const DECLINE = /^((i|we) )?(prefer|choose|wish|would prefer|would rather|d prefer|d rather|do|don t|decline|want)( not)?( (want|wish|care|choose))?( to)? (answer|say|disclose|self identify|identify|specify|state|respond|provide|self disclose|share)( .{0,40})?$/;
-const declines = (o) => { const t = flat(o); return DECLINE.test(t) && /\bnot\b|don t|decline/.test(t); };
+const declines = (o) => { const t = bare(o); return /^(not declared|not disclosed|declined to (state|answer|say|disclose|self identify|identify))$/.test(t) || (DECLINE.test(t) && /\bnot\b|don t|decline/.test(t)); };
 
 const HOME_NOTE = / ?\((united states( of america)?|usa|us|u\.s\.a?\.?)\)$/i;
 const bare = (o) => flat(String(o).replace(HOME_NOTE, ''));
@@ -159,6 +162,9 @@ export function standingAnswer(field, saved = loadStanding()) {
   }
   if (here && asks(RELOCATE)) return yesNo(saved.relocation, f);
   if (asks(CHECK)) return yesNo(saved.background_check, f);
+  if (asks(ADULT)) return yesNo(saved.over_18, f);
+  // 18 is old enough to work anywhere. Under 18 may be too, so that one is for the person.
+  if (asks(LEGAL_AGE)) return saved.over_18 === 'Yes' ? yesNo('Yes', f) : undefined;
   if (SALARY.test(label)) return here && /^(text|long_text)$/.test(f.type) && (!/[$]|usd/.test(label) || mine[0] === 'US') ? saved.salary : undefined;
 
   for (const [key, p] of Object.entries(personal)) {
