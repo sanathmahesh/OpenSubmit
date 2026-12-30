@@ -47,7 +47,15 @@ test('Greenhouse: lists, uploads that disappear, job rows', async () => {
   assert.deepEqual(r2.ask_user, [visa]); assert.deepEqual(r2.problems, []); assert.deepEqual(r2.still_needed, [visa]);
   assert.deepEqual((await h.fill({ [visa]: 'Yes' }, { confirmed: [visa] })).still_needed, []);
   q = await values(); assert.equal(q['Which offices would you consider?'], 'Pittsburgh; Remote');
+  await h.page.evaluate(() => { document.getElementById('first_name-error').style.display = 'block'; });
+  assert.deepEqual((await h.questions()).errors_on_page, ['First Name is required.']);
   assert.equal(await submits(), 0);
+});
+
+test('Greenhouse: an upload the site refused is never called filled', async () => {
+  await h.open(`${site.url}/greenhouse/jobs/broken-upload`);
+  const r = await h.fill({ 'Resume/CV': resume });
+  assert.deepEqual(r.filled, []); assert.equal(r.problems[0].id, 'Resume/CV'); assert.ok(r.still_needed.includes('Resume/CV'));
 });
 
 test('Lever: waits for the resume reader, then corrects what it typed', async () => {
