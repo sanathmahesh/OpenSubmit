@@ -226,7 +226,7 @@ export function scanPage(arg = {}) {
       const f = add(el, 'file', clean(labelOf(el)).replace(/^(drop files here|select files?)$/i, '') || sectionOf(el) || 'Upload');
       if (f && /[*✱]\s*$/.test(labelOf(el).trim())) f.required = true;
       const zone = el.closest('[role="group"]') || el.parentElement;
-      if (f) f.value = el.dataset.osValue || (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
+      if (f) f.value = 'osValue' in el.dataset ? el.dataset.osValue : (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
       continue;
     }
 
@@ -309,7 +309,7 @@ export function scanPage(arg = {}) {
   else if (fields.some((f) => f.type !== 'search' || f.required)) kind = 'form';
   else if (has(/^(apply|apply now|apply for this job)$/i)) kind = 'job';
 
-  const errors = [...document.querySelectorAll('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error')]
+  const errors = [...document.querySelectorAll('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error, [data-os-error]')]
     .map((e) => clean(seenText(e), 300)).filter((t) => t && /error|required|invalid|must|enter|select/i.test(t) && !/page is loaded/i.test(t));
 
   // Parts of the page may still be on their way, such as the phone boxes on a real Workday page.
@@ -411,7 +411,7 @@ export function tagPersonal({ source, values }) {
 // Says no to a cookie banner, because it can sit on top of the form. Never says yes for the person.
 export function declineCookies() {
   for (const b of document.querySelectorAll('button, a[role="button"]')) {
-    if (!/^(decline|decline all|reject|reject all|reject all cookies|decline cookies|only necessary|necessary only|use necessary cookies only)$/i.test(b.innerText.trim()) || b.getBoundingClientRect().height < 5) continue;
+    if (!/^(deny|deny all|deny cookies|decline|decline all|reject|reject all|reject all cookies|decline cookies|only necessary|necessary only|use necessary cookies only)$/i.test(b.innerText.trim()) || b.getBoundingClientRect().height < 5) continue;
     for (let p = b.parentElement; p && p !== document.body; p = p.parentElement) {
       if (p.innerText.length > 3000) break;
       if (/cookie/i.test(p.innerText)) { b.click(); return true; }

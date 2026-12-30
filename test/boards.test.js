@@ -14,6 +14,7 @@ const { needsPerson } = await import('../src/rules.js');
 const resume = path.join(process.env.OPENSUBMIT_HOME, 'asha-resume.pdf');
 let site; let h;
 const values = async () => Object.fromEntries((await h.questions()).questions.map((q) => [q.id, q.value]));
+const CONSENT = 'May we record interviews? See our privacy policy.';
 const submits = () => h.page.evaluate(() => window.__submits);
 
 before(async () => {
@@ -46,18 +47,28 @@ test('Greenhouse: lists, uploads that disappear, job rows', async () => {
   assert.deepEqual(r2.ask_user, [visa]); assert.deepEqual(r2.problems, []); assert.deepEqual(r2.still_needed, [visa]);
   assert.deepEqual((await h.fill({ [visa]: 'Yes' }, { confirmed: [visa] })).still_needed, []);
   q = await values(); assert.equal(q['Which offices would you consider?'], 'Pittsburgh; Remote');
+  await h.page.evaluate(() => { document.getElementById('first_name-error').style.display = 'block'; });
+  assert.deepEqual((await h.questions()).errors_on_page, ['First Name is required.']);
   assert.equal(await submits(), 0);
+});
+
+test('Greenhouse: an upload the site refused is never called filled', async () => {
+  await h.open(`${site.url}/greenhouse/jobs/broken-upload`);
+  const r = await h.fill({ 'Resume/CV': resume });
+  assert.deepEqual(r.filled, []); assert.equal(r.problems[0].id, 'Resume/CV'); assert.ok(r.still_needed.includes('Resume/CV'));
 });
 
 test('Lever: waits for the resume reader, then corrects what it typed', async () => {
   const v = await h.open(`${site.url}/lever/job-1`);
   assert.equal(v.state, 'form');
-  assert.deepEqual(v.questions.filter((x) => x.required).map((x) => x.id), ['Resume/CV', 'Full name', 'Email', 'Will you require visa sponsorship?', 'Have you used our product?', 'How did you hear about us?', 'Why us?']);
+  assert.deepEqual(v.questions.filter((x) => x.required).map((x) => x.id), ['Resume/CV', 'Full name', 'Email', 'Will you require visa sponsorship?', 'Have you used our product?', 'How did you hear about us?', 'Which university did you attend?', 'Why us?', CONSENT]);
+  const asks = v.questions.filter((x) => x.ask_user).map((x) => x.id);
+  assert.deepEqual(asks, ['Will you require visa sponsorship?', CONSENT, 'Gender']); // not the long list of schools, not how to pronounce a name
   const r = await h.autofill();
   assert.deepEqual(r.problems, []);
   const q = await values();
-  assert.equal(q['Full name'], 'Asha Rao'); assert.equal(q['Current location'], 'Pittsburgh, PA, USA'); assert.equal(q['Resume/CV'], 'asha-resume.pdf');
-  const r2 = await h.fill({ 'Will you require visa sponsorship?': 'No', 'Which tools have you used?': ['Git', 'Docker'], 'Have you used our product?': 'No', 'How did you hear about us?': 'Friend', 'Why us?': 'I like forms.\nReally.' }, { confirmed: ['Will you require visa sponsorship?'] });
+  assert.equal(q['Full name'], 'Asha Rao'); assert.equal(q['Current location'], 'Pittsburgh, PA, USA'); assert.equal(q['Resume/CV'], 'ASHA-RESUME.PDF');
+  const r2 = await h.fill({ 'Will you require visa sponsorship?': 'No', 'Which tools have you used?': ['Git', 'Docker'], 'Have you used our product?': 'No', 'How did you hear about us?': 'Friend', 'Why us?': 'I like forms.\nReally.', 'Which university did you attend?': 'University 7', [CONSENT]: 'No, I do not consent' }, { confirmed: ['Will you require visa sponsorship?', CONSENT] });
   assert.deepEqual(r2.problems, []); assert.deepEqual(r2.still_needed, []);
   const end = await h.next();
   assert.equal(end.state, 'last_page'); assert.equal(h.log.rec.status, 'ready');
@@ -71,7 +82,12 @@ test('Ashby: Yes/No buttons, required marks that are only a style, and the autof
   const r = await h.autofill();
   assert.deepEqual(r.problems, []);
   const r2 = await h.fill({ 'Have you shipped a mobile app?': 'No', 'How many years have you coded?': '3-5', 'Will you now or in the future require sponsorship?': 'No' });
-  assert.deepEqual(r2.problems, []); assert.deepEqual(r2.still_needed, ['Will you now or in the future require sponsorship?']);
+  assert.deepEqual(r2.problems, []); assert.deepEqual(r2.still_needed, ['Phone Number: SMS', 'Phone Number: WhatsApp', 'Will you now or in the future require sponsorship?']);
+  const c = await h.fill({ 'Phone Number: SMS': 'No', 'Phone Number: WhatsApp': 'Yes' });
+  assert.deepEqual(c.ask_user, ['Phone Number: SMS', 'Phone Number: WhatsApp']); // consent is the person's call
+  const c2 = await h.fill({ 'Phone Number: SMS': 'No', 'Phone Number: WhatsApp': 'Yes' }, { confirmed: c.ask_user });
+  assert.deepEqual(c2.problems, []);
+  assert.match((await values())['Phone Number: SMS'], /^No/); assert.match((await values())['Phone Number: WhatsApp'], /^Yes/);
   const q = await values();
   assert.equal(q['Full Legal Name'], 'Asha Rao'); assert.equal(q.Resume, 'asha-resume.pdf'); assert.equal(q['Have you shipped a mobile app?'], 'No'); assert.equal(q.Location, 'Pittsburgh, Pennsylvania, United States');
   assert.equal(await h.page.evaluate(() => window.__autofill), undefined); assert.equal(await submits(), 0);

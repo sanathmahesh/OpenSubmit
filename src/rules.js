@@ -26,7 +26,7 @@ const ASK = any(
 );
 // Answers that are asked every time and never written to disk, not even in the picture of the last page.
 const PERSONAL = any(
-  /gender|\bsex\b|sexual|\btrans(gender|sexual)?\b|non-?binary|\bcis\b|lgbt|pronouns?\b|\bidentify as\b/,
+  /gender|\bsex\b|sexual|\btrans(gender|sexual)?\b|non-?binary|\bcis\b|lgbt|\bpronouns?\b|\bidentify as\b/,
   /\braces?\b(?! conditions?)|\bracial|ethnic|hispanic|latin[oaex]\b|national origin|ancestry|\btribal\b|\bcaste\b|underrepresented|under-represented/,
   /disabilit|disabled|handicap|impairment|neurodiver|(medical|health|mental|chronic) (condition|health|illness)|accommodat|\bdeaf\b|\bpregnan/,
   /veteran|\bmilitary\b|armed forces|active duty|national guard|reservist|\bdd-?214\b/,

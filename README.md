@@ -133,6 +133,7 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | --- | --- |
 | Filling a whole practice form that copies Workday's quirks | Yes, by automatic tests |
 | Stopping before Submit when something is off | Yes, on the practice form |
+| Greenhouse, Lever and Ashby forms | Yes, two real jobs on each, filled with made-up details up to Submit. Never sent, and their CAPTCHAs are untested |
 | Reading PDF and Word resumes | Yes, on a made-up resume |
 | Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made a few mistakes, and the checks caught some of them, so read it before you save |
 | A whole application through Claude Code, Codex or a local model | Not yet |
