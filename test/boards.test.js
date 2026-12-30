@@ -71,7 +71,12 @@ test('Ashby: Yes/No buttons, required marks that are only a style, and the autof
   const r = await h.autofill();
   assert.deepEqual(r.problems, []);
   const r2 = await h.fill({ 'Have you shipped a mobile app?': 'No', 'How many years have you coded?': '3-5', 'Will you now or in the future require sponsorship?': 'No' });
-  assert.deepEqual(r2.problems, []); assert.deepEqual(r2.still_needed, ['Will you now or in the future require sponsorship?']);
+  assert.deepEqual(r2.problems, []); assert.deepEqual(r2.still_needed, ['Phone Number: SMS', 'Phone Number: WhatsApp', 'Will you now or in the future require sponsorship?']);
+  const c = await h.fill({ 'Phone Number: SMS': 'No', 'Phone Number: WhatsApp': 'Yes' });
+  assert.deepEqual(c.ask_user, ['Phone Number: SMS', 'Phone Number: WhatsApp']); // consent is the person's call
+  const c2 = await h.fill({ 'Phone Number: SMS': 'No', 'Phone Number: WhatsApp': 'Yes' }, { confirmed: c.ask_user });
+  assert.deepEqual(c2.problems, []);
+  assert.match((await values())['Phone Number: SMS'], /^No/); assert.match((await values())['Phone Number: WhatsApp'], /^Yes/);
   const q = await values();
   assert.equal(q['Full Legal Name'], 'Asha Rao'); assert.equal(q.Resume, 'asha-resume.pdf'); assert.equal(q['Have you shipped a mobile app?'], 'No'); assert.equal(q.Location, 'Pittsburgh, Pennsylvania, United States');
   assert.equal(await h.page.evaluate(() => window.__autofill), undefined); assert.equal(await submits(), 0);
