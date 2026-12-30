@@ -40,6 +40,13 @@ test('a click that would send the form by surprise is stopped', async () => {
   await click('Mornings'); assert.equal(await sent(), 0);
 });
 
+test('a Submit button inside a web component is stopped too', async () => {
+  await h.open(`${site.url}/shadow`); await click('Begin');
+  const press = () => h.page.locator('x-form button').click();
+  await h.safely(press); assert.equal(await sent(), 0);
+  await press(); assert.equal(await sent(), 1); // the button does work, so it was the guard that stopped it
+});
+
 test('typing keeps to the profile, and code boxes stay with the person', async () => {
   await h.open(`${site.url}/shadow`);
   let v = await click('Begin'); assert.equal(v.done, true, v.why);

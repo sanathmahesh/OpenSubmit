@@ -74,10 +74,11 @@ const guardOn = (final) => {
   const re = new RegExp(final, 'i');
   window.__opensubmitGuard ||= (e) => {
     if (e.type === 'click') {
-      const b = e.target.closest?.('button, input, a, [role="button"]');
+      // Inside a web component the window only hears that the component was clicked, so look at the whole path.
+      const b = e.composedPath().find((x) => x.matches?.('button, input, a, [role="button"]'));
       if (!b) return;
       const sends = b.type === 'submit' && !b.matches('[aria-haspopup], [role="option"], [data-opensubmit]');
-      if (!sends && !re.test((b.innerText || (/^(submit|button)$/.test(b.type) && b.value) || '').trim())) return;
+      if (!sends && !re.test((b.dataset.osLabel || b.innerText || (/^(submit|button)$/.test(b.type) && b.value) || '').trim())) return;
     }
     e.preventDefault(); e.stopImmediatePropagation();
   };
@@ -87,7 +88,7 @@ const guardOff = () => { for (const t of ['click', 'submit']) window.removeEvent
 // Is this button, whatever it says, really the one that sends the application?
 export const sendsIt = (el, { final, next }) => {
   const re = new RegExp(final, 'i'); const at = (n) => el.getAttribute(n) || '';
-  if ([el.innerText, at('aria-label'), at('title'), at('value')].some((x) => re.test((x || '').trim()))) return true;
+  if ([el.innerText, at('data-os-label'), at('aria-label'), at('title'), at('value')].some((x) => re.test((x || '').trim()))) return true;
   if (/submit.?app|final|finish/i.test(['id', 'name', 'formaction', 'data-automation-id', 'data-testid'].map(at).join(' '))) return true;
   if (!next) return false;
   const now = document.querySelector('[data-automation-id="progressBarActiveStep"], [aria-current="step"]');
@@ -239,6 +240,7 @@ export class Harness {
   }
   // A form shown in a frame is opened by itself, because scanPage only reads the top page.
   async unframe(s) {
+    if (this.started) return s; // leaving the page would lose what was filled in
     const inner = await this.page.evaluate(embeddedForm);
     if (!inner || !checkLink(inner).url || s.kind === 'closed') return s;
     await this.page.goto(inner, { waitUntil: 'load' });
