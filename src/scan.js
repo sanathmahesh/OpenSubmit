@@ -291,7 +291,7 @@ export function tagPersonal({ source, values }) {
 // Says no to a cookie banner, because it can sit on top of the form. Never says yes for the person.
 export function declineCookies() {
   for (const b of document.querySelectorAll('button, a[role="button"]')) {
-    if (!/^(decline|decline all|reject|reject all|reject all cookies|decline cookies|only necessary|necessary only|use necessary cookies only)$/i.test(b.innerText.trim()) || b.getBoundingClientRect().height < 5) continue;
+    if (!/^(deny|deny all|deny cookies|decline|decline all|reject|reject all|reject all cookies|decline cookies|only necessary|necessary only|use necessary cookies only)$/i.test(b.innerText.trim()) || b.getBoundingClientRect().height < 5) continue;
     for (let p = b.parentElement; p && p !== document.body; p = p.parentElement) {
       if (p.innerText.length > 3000) break;
       if (/cookie/i.test(p.innerText)) { b.click(); return true; }

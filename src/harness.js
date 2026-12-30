@@ -146,6 +146,11 @@ export class Harness {
     return [];
   }
 
+  // A cookie bar can lie on top of a choice and swallow the click, so then click the choice itself. It is read back later either way.
+  async tick(box, on) {
+    await box.setChecked(on, { force: true, timeout: 3000 }).catch(() => {});
+    if ((await box.isChecked()) !== on) await box.evaluate((el) => el.click());
+  }
   async fillOne(f, value) {
     const at = (m) => this.at(m);
     await this.closeLists();
@@ -177,9 +182,9 @@ export class Harness {
       const targets = f.type === 'checkbox' ? ['field'] : list.map((v) => f.options.indexOf(pick(v, f.options))).map((i) => (i < 0 ? null : `opt-${i}`));
       if (targets.includes(null)) return { ok: false, why: 'not one of the options', options: f.options };
       const on = f.type === 'checkbox' ? YES.test(String(value)) : true;
-      if (f.type === 'choices') { for (let i = 0; i < f.options.length; i++) if (!targets.includes(`opt-${i}`)) await at(`opt-${i}`).setChecked(false, { force: true }); }
+      if (f.type === 'choices') { for (let i = 0; i < f.options.length; i++) if (!targets.includes(`opt-${i}`)) await this.tick(at(`opt-${i}`), false); }
       if (list.length) picked = targets.map((t) => f.options[Number(t.slice(4))]);
-      for (const t of targets) await at(t).setChecked(on, { force: true });
+      for (const t of targets) await this.tick(at(t), on);
     } else if (f.type === 'dropdown') {
       await at('field').click();
       const options = await this.waitOptions();
