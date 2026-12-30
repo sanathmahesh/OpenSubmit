@@ -28,7 +28,16 @@ test('an AI can drive it the way Claude Code or Codex would', async () => {
     const r = await call('fill_answers', { answers: { 'How Did You Hear About Us?': 'Job Board > LinkedIn', 'Have you worked here before?': 'No' } });
     assert.deepEqual(r.still_needed, []);
     assert.equal((await call('next_page')).page, 'My Experience');
+    // A small model skipped autofill and made up a person. The profile wins, and facts it lacks go to the user.
+    await call('open_job', { url: `${site.url}/open/10` });
+    const made = await call('fill_answers', { answers: { 'First Name': 'John', Email: 'john.doe@example.com', City: 'San Francisco', 'Have you worked here before?': 'No' } });
+    assert.ok(made.filled_from_profile.includes('Email')); assert.deepEqual(made.filled, ['Have you worked here before?']);
+    const why = Object.fromEntries(made.problems.map((q) => [q.id, q.why]));
+    assert.match(why['First Name'], /Kept what the saved profile says/); assert.match(why.City, /only the user can give it/);
+    const now = Object.fromEntries((await call('get_questions')).questions.map((q) => [q.id, q.value]));
+    assert.equal(now['First Name'], 'Asha'); assert.equal(now.Email, 'a@example.com'); assert.equal(now.City, undefined);
+    assert.deepEqual((await call('fill_answers', { answers: { City: 'Pittsburgh' }, user_said: ['City'] })).filled, ['City']);
     assert.equal((await call('submit')).state, 'not_submitted');
-    assert.equal((await call('get_log')).applications.length, 1);
+    assert.equal((await call('get_log')).applications.length, 2);
   } finally { await client.close(); site.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { Harness } from './harness.js';
 import { loadConfig, loadProfile, PROFILE_EXAMPLE, listApplications, checkLog } from './store.js';
 import { readResume } from './resume.js';
+import { norm } from './rules.js';
 import { profileSaver } from './profile.js';
 import { addJobTools } from './jobs/tools.js';
 
@@ -38,19 +39,41 @@ const lastPage = (v) => (!['review', 'last_page'].includes(v.state) ? v : { ...v
   ? 'This is the last page. The user switched auto-submit on, so call submit. It checks everything first and stops if anything is off.'
   : 'This is the last page. Nothing has been submitted. Tell the user what was left blank, and ask them to check everything in the Chrome window and press Submit there themselves. After they say they did, call confirm_submitted.' });
 
+// Names, contact details, jobs and schools come from the profile or the person. A small model once made up "John Doe" here.
+const CONTACT = /^((legal|full|full legal|first|last|middle|given|family|legal first|legal last) )?name$|^surname$|^e-?mail( address)?$|^((mobile|cell|home) )?phone( number)?$|^((street|home) )?address( line \d)?$|^(city|state|province|county|zip|postal code|country)(\s*[/(,].*| code)?$|^linkedin( (url|profile|link))*$|^github( (url|profile|link))*$|^(website|portfolio|personal site)( url)?$/i;
+const ROW = /^((work )?experience|employment|education)\b.* \/ /i;
+const isFact = (id) => ROW.test(id) || CONTACT.test(id.split(' / ').at(-1).trim());
+// Fills from the profile first if the AI skipped that step, then keeps the AI's hands off those facts.
+async function fillSafely(h, answers, said, needsAutofill) {
+  const auto = needsAutofill ? await h.autofill() : null;
+  const mine = {}; const kept = [];
+  for (const [id, v] of Object.entries(answers)) {
+    if (said.includes(id) || !isFact(id)) { mine[id] = v; continue; }
+    if (h.who[id] !== 'your profile') kept.push({ id, why: 'Not filled. This fact is not in the saved profile, so only the user can give it. Ask them, then send it again with its id in user_said. Never make one up.' });
+    else if (norm(h.wanted[id]?.value ?? v) !== norm(v)) kept.push({ id, why: 'Kept what the saved profile says. If the user wants something else here, send it again with its id in user_said.' });
+  }
+  const out = await h.fill(mine, { confirmed: said });
+  out.problems = [...(auto?.problems || []).filter((x) => !(x.id in mine) && !kept.some((k) => k.id === x.id)), ...kept, ...out.problems];
+  if (auto?.filled?.length) out.filled_from_profile = auto.filled;
+  return out;
+}
+
 export function buildServer(h = new Harness()) {
   const server = new McpServer({ name: 'opensubmit', version }, { instructions: RULES });
   const save = profileSaver();
+  let page = ''; let autofilled = null;
+  const see = (v) => { page = `${v.job}|${v.page}`; return v; };
+  const autofill = async () => { const r = await h.autofill(); autofilled = page; return r; };
   const tool = (name, description, inputSchema, run) => server.registerTool(name, { description, inputSchema }, async (a) => {
     try { return { content: [{ type: 'text', text: JSON.stringify(await run(a)) }] }; } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message.split('\n')[0] }] }; }
   });
-  tool('open_job', 'Open a job link in Chrome and get to the application form.', { url: z.string().url() }, ({ url }) => h.open(url));
-  tool('get_questions', 'Read the questions on the page as it is now, for example after the user signs in.', {}, () => h.questions());
-  tool('autofill', 'Fill everything the saved profile already knows: contact details, work history, education, resume. Call it once on every page, before fill_answers. It adds rows for more jobs or schools by itself.', {}, () => h.autofill());
+  tool('open_job', 'Open a job link in Chrome and get to the application form.', { url: z.string().url() }, async ({ url }) => { autofilled = null; return see(await h.open(url)); });
+  tool('get_questions', 'Read the questions on the page as it is now, for example after the user signs in.', {}, async () => see(await h.questions()));
+  tool('autofill', 'Fill everything the saved profile already knows: contact details, work history, education, resume. Call it once on every page, before fill_answers. It adds rows for more jobs or schools by itself.', {}, autofill);
   tool('fill_answers', 'Fill many answers at once, for example {"answers": {"Have you worked here before?": "No", "Skills": ["Python", "SQL"]}}. Keys are question ids, copied exactly. If a question has options, copy one exactly. If it is a dropdown or search with no options shown, send your answer: a wrong one changes nothing and comes back with choices from the list. For a list inside groups write "Group > Choice". Everything under filled was read back from the page and is right.',
-    { answers: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])), user_said: z.array(z.string()).optional().describe('The ids in this call that are marked ask_user and that the user answered in their own words. Never list one you worked out yourself.') },
-    ({ answers, user_said }) => h.fill(Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, plain(v)])), { confirmed: user_said || [] }));
-  tool('next_page', 'Save this page to the log and go to the next one. Returns the new questions. Never submits.', {}, async () => lastPage(await h.next()));
+    { answers: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])), user_said: z.array(z.string()).optional().describe('The ids in this call that the user answered in their own words: anything marked ask_user, and any name, contact detail, job or school that is not in the profile. Never list one you worked out yourself.') },
+    async ({ answers, user_said }) => { const first = autofilled !== page; const r = await fillSafely(h, Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, plain(v)])), user_said || [], first); autofilled = page; return r; });
+  tool('next_page', 'Save this page to the log and go to the next one. Returns the new questions. Never submits.', {}, async () => see(lastPage(await h.next())));
   tool('submit', 'Submit the application. Only works if the user switched auto-submit on themselves and nothing looks wrong.', {}, () => h.submit());
   tool('confirm_submitted', 'After the user presses Submit themselves, record it.', {}, () => h.markSubmitted());
   tool('get_profile', 'The saved profile. To make or update it from a resume, pass the full path to the file (PDF, .docx, .txt).', { resume: z.string().optional() }, getProfile);
