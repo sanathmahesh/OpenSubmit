@@ -4,24 +4,20 @@
   "description": "Bring your own AI. It applies to jobs for you. Runs on your computer.",
   "type": "module",
   "license": "MIT",
-  "bin": {
-    "opensubmit": "src/cli.js"
-  },
-  "engines": {
-    "node": ">=20"
-  },
-  "scripts": {
-    "test": "node --test test/*.test.js"
-  },
-  "files": [
-    "src",
-    "README.md",
-    "LICENSE"
-  ],
+  "repository": { "type": "git", "url": "git+https://github.com/sanathmahesh/OpenSubmit.git" },
+  "homepage": "https://github.com/sanathmahesh/OpenSubmit#readme",
+  "bugs": "https://github.com/sanathmahesh/OpenSubmit/issues",
+  "keywords": ["mcp", "job-application", "workday", "claude-code", "codex", "ollama", "local-llm"],
+  "bin": { "opensubmit": "src/cli.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "files": ["src", "README.md", "LICENSE"],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@napi-rs/keyring": "^2.1.3",
+    "fflate": "^0.8.4",
     "playwright-core": "^1.63.0",
-    "zod": "^3.25.0"
+    "unpdf": "^3.1.1",
+    "zod": "^4.6.7"
   }
 }

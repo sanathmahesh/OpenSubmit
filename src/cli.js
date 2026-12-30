@@ -1,33 +1,83 @@
 #!/usr/bin/env node
-import fs from 'node:fs';
-import path from 'node:path';
-import { Harness } from './harness.js';
-import { home, loadProfile, saveProfile, PROFILE_EXAMPLE, saveConfig, loadConfig, listApplications, checkLog } from './store.js';
+if (Number(process.versions.node.split('.')[0]) < 22) { console.error(`OpenSubmit needs Node 22 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
 
-const [cmd, arg] = process.argv.slice(2);
+const [cmd, ...args] = process.argv.slice(2);
+const arg = args.find((a, i) => !a.startsWith('--') && !['--model', '--url'].includes(args[i - 1]));
+const option = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1]; };
 const say = (x) => console.log(typeof x === 'string' ? x : JSON.stringify(x, null, 2));
+const person = async (run) => {
+  const { createInterface } = await import('node:readline/promises');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try { return await run((q) => rl.question(q)); } finally { rl.close(); }
+};
+const useChrome = async () => { const c = (await import('./setup.js')).findChrome(); if (c) process.env.OPENSUBMIT_CHROME = c; };
 
-if (cmd === 'mcp') { const { serve } = await import('./server.js'); await serve(); }
-else if (cmd === 'init') {
-  if (loadProfile()) say(`You already have a profile: ${path.join(home(), 'profile.json')}`);
-  else { saveProfile(PROFILE_EXAMPLE); say(`Made ${path.join(home(), 'profile.json')}. Fill it in, or ask your AI to fill it from your resume.`); }
-} else if (cmd === 'auto-submit') {
-  if (arg !== 'on' && arg !== 'off') say(`Auto-submit is ${loadConfig().auto_submit ? 'on' : 'off'}. Use "opensubmit auto-submit on" or "off".`);
-  else { saveConfig({ auto_submit: arg === 'on' }); say(arg === 'on' ? 'Auto-submit is on. It still stops if anything is blank, wrong or needs you.' : 'Auto-submit is off. You press Submit.'); }
-} else if (['auto-login', 'accounts', 'sign-out'].includes(cmd)) {
-  await (await import('./accounts-cli.js')).accountsCommand(cmd, arg, process.argv[4], say);
-} else if (cmd === 'log') {
-  const all = listApplications();
-  if (!all.length) say('No applications yet.');
-  for (const r of all) say(`${r.started.slice(0, 10)}  ${r.status.padEnd(10)} ${r.job}\n            ${r.dir}`);
-  const bad = checkLog(); if (bad.length) say(`\nWorth a second look:\n- ${bad.join('\n- ')}`);
-} else if (cmd === 'fill' && arg) {
-  const h = new Harness(); say(await h.open(arg)); say(await h.autofill()); say('Chrome stays open. Press Ctrl+C when you are done.'); await new Promise(() => {});
-} else say(`opensubmit init               make your profile
-opensubmit mcp                start it for your AI (Claude Code, Codex, ...)
+const HELP = `opensubmit setup              get everything ready and connect your AI
+opensubmit mcp                start it for your AI (setup does this for you)
+opensubmit apply <job link>   apply with a model on this computer (Ollama, LM Studio, llama.cpp)
+                              --model <name>  --url <http://localhost:11434/v1>
 opensubmit fill <job link>    fill the basics with no AI at all
+opensubmit profile            show your saved profile
 opensubmit log                what you applied to, and what looks off
 opensubmit auto-login on      make Workday accounts and sign in by itself
 opensubmit accounts           which accounts it has (save, show or forget one with its job link)
 opensubmit sign-out           delete the saved Chrome logins
-opensubmit auto-submit on     let it press Submit when everything checks out`);
+opensubmit auto-submit on     let it press Submit when everything checks out
+opensubmit update             get the newest version`;
+
+const run = async () => {
+  if (cmd === 'mcp') {
+    // When the AI app closes, close Chrome too. Windows never tells us to stop, so watch for the pipe ending.
+    process.stdin.once('end', () => (process.listenerCount('SIGTERM') ? process.emit('SIGTERM') : process.exit(0)));
+    await useChrome(); return (await import('./server.js')).serve();
+  }
+  if (cmd === 'setup' || cmd === 'init') {
+    const { setup } = await import('./setup.js');
+    const ok = process.stdin.isTTY ? await person((ask) => setup(say, ask)) : await setup(say);
+    process.exitCode = ok ? 0 : 1; return;
+  }
+  if (cmd === 'update') return say(`Updated to ${(await import('./setup.js')).update()}. Restart your AI to use it.`);
+  const store = await import('./store.js');
+  if (cmd === 'auto-submit') {
+    if (arg === 'off') { store.saveConfig({ auto_submit: false }); return say('Auto-submit is off. You press Submit.'); }
+    if (arg !== 'on') return say(`Auto-submit is ${store.loadConfig().auto_submit ? 'on' : 'off'}. Use "auto-submit on" or "auto-submit off".`);
+    // Only a person can switch this on, so an AI running commands for them can't.
+    if (!process.stdin.isTTY) { process.exitCode = 1; return say('Only you can switch auto-submit on. Run this yourself in a terminal.'); }
+    const yes = await person((ask) => ask('OpenSubmit will send applications without you pressing Submit. Type yes to switch it on: '));
+    if (yes.trim().toLowerCase() !== 'yes') return say('Left off.');
+    store.saveConfig({ auto_submit: true });
+    return say('Auto-submit is on. It still stops if anything is blank, wrong or needs you.');
+  }
+  if (['auto-login', 'accounts', 'sign-out'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
+  if (cmd === 'log') {
+    const all = store.listApplications();
+    if (!all.length) say('No applications yet.');
+    for (const r of all) say(`${r.started.slice(0, 10)}  ${r.status.padEnd(10)} ${r.job}\n            ${r.dir}`);
+    const bad = store.checkLog(); if (bad.length) say(`\nWorth a second look:\n- ${bad.join('\n- ')}`);
+    return;
+  }
+  if (cmd === 'profile') {
+    const p = store.loadProfile();
+    if (!p) return say('No profile yet. Ask your AI to "set up my OpenSubmit profile from my resume".');
+    const { checkProfile, describeProfile } = await import('./profile.js');
+    say(describeProfile(p));
+    const r = await checkProfile(p);
+    if (r.problems.length) say(`\nNeeds fixing:\n- ${r.problems.join('\n- ')}`);
+    if (r.not_in_resume.length) say(`\nNot found in your resume, so check these:\n- ${r.not_in_resume.join('\n- ')}`);
+    return;
+  }
+  if (cmd === 'fill' && arg) {
+    await useChrome();
+    const h = new (await import('./harness.js')).Harness();
+    say(await h.open(arg)); say(await h.autofill()); say('Chrome stays open. Press Ctrl+C when you are done.');
+    return new Promise(() => {});
+  }
+  if (cmd === 'apply' && arg) {
+    if (!process.stdin.isTTY) throw new Error('"apply" asks you questions, so run it yourself in a terminal.');
+    await useChrome();
+    const { applyLocally } = await import('./local.js');
+    return person((ask) => applyLocally(arg, { say, ask, model: option('model'), url: option('url') }));
+  }
+  say(HELP);
+};
+run().catch((e) => { console.error(e.message.split('\n')[0]); process.exit(1); });

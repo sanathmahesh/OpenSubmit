@@ -13,13 +13,24 @@ const ask = (q, hide) => new Promise((done) => {
   rl.question(q, (a) => { rl.close(); if (hide) process.stdout.write('\n'); done(a); });
 });
 
+export async function askAutoLogin(say, question) {
+  say(`\nMany companies want a Workday account before you can apply. OpenSubmit can make it and sign in for you:
+- It uses the email in your profile and a different random password for each company.
+- Passwords stay in this computer's keychain. They are never shown to your AI or written to the log.
+- It ticks the box that accepts Workday's account terms for you.
+- CAPTCHAs, emailed links and one-time codes still come to you.`);
+  const on = /^y(es)?$/i.test((await question('Switch on automatic sign-in? Type yes or no: ')).trim());
+  saveConfig({ auto_login: on });
+  say(on ? '✓ Automatic sign-in is on. "auto-login off" stops it.' : 'Automatic sign-in is off. "auto-login on" starts it.');
+}
+
 export async function accountsCommand(cmd, arg, link, say) {
   if (cmd === 'auto-login') {
     if (arg !== 'on' && arg !== 'off') return say(`Automatic sign-in is ${loadConfig().auto_login ? 'on' : 'off'}. Use "opensubmit auto-login on" or "off".`);
-    saveConfig({ auto_login: arg === 'on' });
-    return say(arg === 'on'
-      ? 'Automatic sign-in is on, for Workday. OpenSubmit makes an account with your profile email when a company needs one, with its own random password kept in your computer\'s keychain. This also means it ticks the box that accepts Workday\'s account terms for you. CAPTCHAs, email links and one-time codes still come to you.'
-      : 'Automatic sign-in is off. You sign in yourself in the Chrome window.');
+    if (arg === 'off') { saveConfig({ auto_login: false }); return say('Automatic sign-in is off. You sign in yourself in the Chrome window.'); }
+    // Only a person can switch this on, because it also accepts Workday's account terms for them.
+    if (!person()) { process.exitCode = 1; return say('Only you can switch automatic sign-in on. Run this yourself in a terminal.'); }
+    return askAutoLogin(say, (q) => ask(q));
   }
   if (cmd === 'sign-out') {
     const dir = path.join(home(), 'browser');

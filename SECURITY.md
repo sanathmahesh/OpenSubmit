@@ -1,0 +1,21 @@
+# Security
+
+## Report a problem
+
+Please don't open a public issue for a security problem. Use [Report a vulnerability](https://github.com/sanathmahesh/OpenSubmit/security/advisories/new) instead, which only the maintainers can see. Leave out real passwords, resumes and answers.
+
+These matter most:
+
+- Getting OpenSubmit to press Submit when the person didn't switch that on
+- A job page that gets the AI to follow its instructions
+- Reading or sending a person's files, sign-ins or answers somewhere they shouldn't go
+
+## What is stored, and where
+
+Everything is in the `.opensubmit` folder in the person's home folder. It is not encrypted, so anyone who can read that person's files can read it.
+
+- `profile.json`, `answers.json` and `config.json`: contact details, work history, ordinary answers and settings
+- `applications/`: questions, answers and pictures of each application. Answers about gender, race, disability and veteran status are left out
+- `browser/`: a Chrome profile, which includes sign-ins for job sites
+
+OpenSubmit never handles one-time codes. If the person turns on automatic sign-in, it makes a random password for each Workday account, keeps it in the system keychain (macOS Keychain, Windows Credential Manager, or Secret Service on Linux) and types it only on that company's site. Passwords never go to the AI, the log, pictures or error messages. This protects them from job sites and from the tools OpenSubmit gives the AI. It can't protect them from another program running as the same user, and an AI that may run any command on the computer is one of those. It has no server of its own. The AI a person connects sees their profile, resume text and the questions.

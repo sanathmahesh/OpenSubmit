@@ -2,7 +2,7 @@
 // Must stay self-contained: Playwright serialises this function and sends it to the page.
 // arg.mark = id of a field (or button) to tag with data-opensubmit so the filler can grab it.
 export function scanPage(arg = {}) {
-  const clean = (s) => (s || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim();
+  const clean = (s) => (s || '').replace(/\s+/g, ' ').replace(/\s*[*✱]\s*$/, '').trim();
   const box = (el) => el.getBoundingClientRect();
   const shown = (el) => {
     if (!el) return false;
@@ -25,6 +25,7 @@ export function scanPage(arg = {}) {
   const labelEl = (el) => (el.labels && el.labels[0]) || null;
 
   const labelOf = (el) => {
+    if (el.dataset.osLabel) return el.dataset.osLabel; // left by sites/index.js
     const l = labelEl(el);
     if (l && clean(l.innerText)) return l.innerText;
     const by = byIds(el.getAttribute('aria-labelledby'));
@@ -37,20 +38,24 @@ export function scanPage(arg = {}) {
     return el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || '';
   };
   const groupLabel = (g) => {
+    if (g.dataset.osLabel) return g.dataset.osLabel;
     const lg = g.querySelector(':scope > legend, :scope > label, legend');
     return (lg && lg.innerText) || byIds(g.getAttribute('aria-labelledby')) || g.getAttribute('aria-label') || '';
   };
   const sectionOf = (el) => {
+    if (el.dataset.osSection) return el.dataset.osSection;
     for (let p = el.parentElement; p; p = p.parentElement) {
       if (p.getAttribute('role') !== 'group') continue;
-      const h = p.querySelector(':scope > h2, :scope > h3, :scope > h4, :scope > h5');
+      // On real Workday the heading sits a few boxes deep, and is only tied to its group by id.
+      const by = document.getElementById(p.getAttribute('aria-labelledby') || '');
+      const h = by?.matches('h2, h3, h4, h5, h6') ? by : p.querySelector(':scope > h2, :scope > h3, :scope > h4, :scope > h5');
       const name = byIds(p.getAttribute('aria-labelledby')) || (h && h.innerText) || '';
       if (h && clean(name)) return clean(name);
     }
     return '';
   };
   const isRequired = (el, raw) =>
-    el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test((raw || '').trim()) ||
+    el.required || Boolean(el.dataset.osRequired) || Boolean(el.closest('[data-os-group]')?.dataset.osRequired) || el.getAttribute('aria-required') === 'true' || /[*✱]\s*$/.test((raw || '').trim()) ||
     /\brequired\b/i.test(el.getAttribute('aria-label') || '');
 
   const fields = [];
@@ -72,7 +77,7 @@ export function scanPage(arg = {}) {
   const searchBox = (input) => {
     let b = input.parentElement;
     for (let p = b; p && p !== document.body; p = p.parentElement) {
-      if (p.querySelectorAll('input[placeholder="Search"], input[role="combobox"]').length > 1) break;
+      if (p.querySelectorAll('input[placeholder="Search"], input[role="combobox"], input[data-uxi-widget-type="selectinput"]').length > 1) break;
       b = p;
       if (p.matches('[data-automation-id^="formField"]')) break;
     }
@@ -83,26 +88,35 @@ export function scanPage(arg = {}) {
       .map((o) => clean(o.innerText)).filter((v, i, a) => v && a.indexOf(v) === i);
 
   const doneGroups = new Set();
-  const all = [...document.querySelectorAll('input, textarea, select, button[aria-haspopup="listbox"]')];
+  const all = [...document.querySelectorAll('input, textarea, select, button[aria-haspopup="listbox"], [data-os-kind]')];
   for (const el of all) {
     const type = (el.type || '').toLowerCase();
     if (el.disabled || type === 'hidden' || type === 'submit' || type === 'button' && el.tagName === 'INPUT') continue;
 
     if (type === 'password') continue; // never listed, never filled
+    if (el.dataset.osSkip) continue;
     if (el.autocomplete === 'one-time-code' || (type !== 'checkbox' && type !== 'radio' && /one.?time (pass)?code|verification code|security code|passcode|\botp\b/i.test(labelOf(el)))) { code ||= shown(el); continue; }
+    if (el.dataset.osKind && type !== 'file') {
+      const yesno = el.dataset.osKind === 'yesno';
+      add(el, yesno ? 'choice' : el.dataset.osKind, labelOf(el), yesno ? { yesno, options: ['Yes', 'No'] } : {});
+      const f = fields.at(-1);
+      if (f) f.value = el.dataset.osValue || '';
+      continue;
+    }
 
     if (type === 'file') {
       add(el, 'file', clean(labelOf(el)).replace(/^(drop files here|select files?)$/i, '') || sectionOf(el) || 'Upload');
       const f = fields.at(-1);
+      if (f && /[*✱]\s*$/.test(labelOf(el).trim())) f.required = true;
       const zone = el.closest('[role="group"]') || el.parentElement;
-      if (f) f.value = (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
+      if (f) f.value = el.dataset.osValue || (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
       continue;
     }
 
     if (el.getAttribute('role') === 'spinbutton') {
-      let g = el.parentElement;
+      let g = el.closest('[data-automation-id^="formField"], fieldset, .field') || el.parentElement;
       while (g.parentElement && g.parentElement.querySelectorAll('[role="spinbutton"]').length === g.querySelectorAll('[role="spinbutton"]').length && !g.matches('[data-automation-id^="formField"], fieldset, .field')) g = g.parentElement;
-      if (doneGroups.has(g) || !shown(el)) continue;
+      if (doneGroups.has(g) || !shown(g) || trap(g)) continue; // Workday's month and year boxes measure 0 by 0, so look at the box around them
       doneGroups.add(g);
       const parts = [...g.querySelectorAll('[role="spinbutton"]')];
       const names = parts.map((p) => p.getAttribute('aria-label') || '');
@@ -118,7 +132,7 @@ export function scanPage(arg = {}) {
     if (type === 'radio' || type === 'checkbox') {
       const visible = shown(el) || shown(labelEl(el)) || shown(el.parentElement);
       if (!visible) continue;
-      const g = el.closest('fieldset, [role="radiogroup"], [data-automation-id$="CheckboxGroup"]') || (type === 'radio' ? formField(el) : null);
+      const g = el.closest('[data-os-group], fieldset, [role="radiogroup"], [data-automation-id$="CheckboxGroup"]') || (type === 'radio' ? formField(el) : null);
       const peers = g
         ? [...g.querySelectorAll(`input[type="${type}"]`)]
         : type === 'radio' && el.name ? [...document.querySelectorAll('input[type="radio"]')].filter((r) => r.name === el.name) : [el];
@@ -127,7 +141,7 @@ export function scanPage(arg = {}) {
         if (doneGroups.has(key)) continue;
         doneGroups.add(key);
         const opts = peers.map((p) => clean(labelOf(p)));
-        const outer = g ? groupLabel(g) || (formField(g) && groupLabel(formField(g))) : '';
+        const outer = g ? groupLabel(g) || (g.parentElement && formField(g.parentElement) && groupLabel(formField(g.parentElement))) : '';
         add(peers[0], type === 'radio' ? 'choice' : 'choices', outer || opts.join(' / '), { options: opts, peers });
         const f = fields.at(-1);
         if (f) f.value = peers.filter((p) => p.checked).map((p) => clean(labelOf(p))).join('; ');
@@ -139,13 +153,16 @@ export function scanPage(arg = {}) {
       continue;
     }
 
-    if (!shown(el) || trap(el)) continue;
+    // Workday shrinks the typing area of a search box to nothing once something is chosen, so look at the box around it.
+    const picker = el.closest('[data-automation-id="multiSelectContainer"]');
+    if (picker ? !shown(picker) || trap(picker) : !shown(el) || trap(el)) continue;
 
     if (el.tagName === 'SELECT') {
-      add(el, 'select', labelOf(el), { options: [...el.options].map((o) => clean(o.text)).filter((t) => t && !/^(select|choose)( one)?\b/i.test(t)) });
+      add(el, 'select', labelOf(el), { options: [...el.options].filter((o, i) => i || o.value !== '').map((o) => clean(o.text)).filter((t) => t && !/^(select|choose)( one)?\b/i.test(t)) });
       const f = fields.at(-1);
       const t = clean(el.selectedOptions[0]?.text);
-      if (f) f.value = /^(select|choose)( one)?\b/i.test(t) ? '' : t;
+      // A first choice with nothing behind it is a prompt ("Click here"), not an answer.
+      if (f) f.value = (el.selectedIndex === 0 && el.value === '') || /^(select|choose)( one)?\b/i.test(t) ? '' : t;
       continue;
     }
     if (el.tagName === 'BUTTON') {
@@ -155,10 +172,10 @@ export function scanPage(arg = {}) {
       if (f) { f.value = /^select one/i.test(t) ? '' : t; f.required = f.required || /\*/.test(formField(el)?.innerText.split('\n').slice(0, 2).join(' ') || ''); }
       continue;
     }
-    if (el.placeholder === 'Search' || el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list') {
+    if (picker || el.placeholder === 'Search' || el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') === 'list') {
       add(el, 'search', labelOf(el));
       const f = fields.at(-1);
-      if (f) f.value = chosen(el).join('; ') || (el.placeholder === 'Search' ? '' : el.value);
+      if (f) f.value = chosen(el).join('; ') || (picker || el.placeholder === 'Search' ? '' : el.value);
       continue;
     }
     add(el, el.tagName === 'TEXTAREA' ? 'long_text' : 'text', labelOf(el));
@@ -172,9 +189,10 @@ export function scanPage(arg = {}) {
 
   const body = document.body.innerText;
   const step = clean((document.querySelector('[data-automation-id="progressBarActiveStep"]') || document.querySelector('[aria-current="step"]'))?.innerText).replace(/^current step \d+ of \d+ ?/i, '');
-  const captcha = [...document.querySelectorAll('iframe')].some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && !/size=invisible/i.test(f.src) && getComputedStyle(f).visibility !== 'hidden' && box(f).height > 40 && box(f).width > 40);
+  const captcha = [...document.querySelectorAll('iframe')].some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && !/size=invisible/i.test(f.src) && !f.closest('.grecaptcha-badge') && getComputedStyle(f).visibility !== 'hidden' && box(f).height > 40 && box(f).width > 40);
   let kind = 'unknown';
-  if (/page you are looking for doesn.t exist|no longer accepting|job is no longer|position has been filled/i.test(body)) kind = 'closed';
+  if (document.documentElement.dataset.osClosed) kind = 'closed';
+  else if (/page you are looking for doesn.t exist|no longer accepting|job is no longer|position has been filled/i.test(body)) kind = 'closed';
   else if (/you(.ve| have)? (already|previously) applied|already (applied|submitted an application) (to|for) this/i.test(body)) kind = 'already_applied';
   else if (/application (was |has been )?(submitted|received)|thank(s| you) for (applying|your application)/i.test(body) && !fields.length) kind = 'submitted';
   else if (captcha) kind = 'captcha';
@@ -188,6 +206,9 @@ export function scanPage(arg = {}) {
   const errors = [...document.querySelectorAll('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error')]
     .filter(shown).map((e) => clean(e.innerText)).filter((t) => t && /error|required|invalid|must|enter|select/i.test(t) && !/page is loaded/i.test(t));
 
+  // Parts of the page may still be on their way, such as the phone boxes on a real Workday page.
+  const loading = [...document.querySelectorAll('[data-automation-id*="loading" i], [aria-busy="true"], [role="progressbar"], [role="status"], span, div')]
+    .some((e) => !e.children.length && /^loading(\.{3}|…)?$/i.test((e.innerText || '').trim()) && box(e).height > 0);
   document.querySelectorAll('[data-opensubmit]').forEach((e) => e.removeAttribute('data-opensubmit'));
   const tag = (el, name) => el.setAttribute('data-opensubmit', `${arg.token || 0}-${name}`); // new token each time, so a copied box is never mistaken for the real one
   if (arg.mark !== undefined) {
@@ -195,6 +216,12 @@ export function scanPage(arg = {}) {
     if (!f) return null;
     if (f.peers) f.peers.forEach((p, i) => tag(p, `opt-${i}`));
     tag(f.el, f.peers ? 'opt-0' : 'field');
+    if (f.type === 'search') { // the little x on the last chosen item, and the box itself in case the typing area is too small to click
+      const b = searchBox(f.el);
+      const x = [...b.querySelectorAll('[data-automation-id="DELETE_charm"]')].at(-1);
+      if (x) tag(x, 'remove');
+      tag(f.el.closest('[data-automation-id="multiselectInputContainer"], [data-automation-id="multiSelectContainer"]') || b, 'box');
+    }
     if (f.type === 'date') {
       let g = f.el.parentElement;
       while (g && g.querySelectorAll('[role="spinbutton"]').length < f.format.split('/').length) g = g.parentElement;
@@ -208,7 +235,7 @@ export function scanPage(arg = {}) {
     tag(b.el, 'button');
   }
   return {
-    url: location.href, title: clean(document.title), step, kind,
+    loading, url: location.href, title: clean(document.title), step, kind,
     heading: clean(document.querySelector('[data-automation-id="jobTitleHeading"], [data-automation-id="jobPostingHeader"], h1, h2')?.innerText),
     fields: fields.map(({ el, peers, ...f }) => f),
     buttons: buttons.map(({ text, section }) => ({ text, section })),
@@ -265,7 +292,7 @@ export function tagPersonal({ source, values }) {
     if (!text || !el || el.closest('script, style, noscript, template')) continue;
     if (known.has(text)) cover(el);
     if (!re.test(text)) continue;
-    const field = el.closest('[data-automation-id^="formField"], fieldset, .field, .form-field, tr, li');
+    const field = el.closest('[data-automation-id^="formField"], fieldset, .field, .form-field, .select, .application-question, .ashby-application-form-field-entry, [data-os-group], tr, li');
     if (field) { cover(field); continue; }
     if (text.length > 300) continue; // a long legal paragraph is not an answer
     let p = el;
