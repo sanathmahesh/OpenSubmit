@@ -93,7 +93,7 @@ export async function openPage(url, http = makeHttpCtx()) {
   for (let hop = 0; hop < 6; hop++) {
     const ok = checkLink(url); if (!ok.url) throw new Error(ok.why);
     if (neverOpen(ok.url)) throw new Error('OpenSubmit never opens this site');
-    const r = await http.fetchResponse(ok.url, { redirect: 'manual', timeoutMs: 20000, headers: { accept: 'text/html' } });
+    const r = await http.fetchResponse(ok.url, { redirect: 'manual', timeoutMs: 20000, headers: { accept: 'text/html' } }).catch((e) => { e.at = ok.url; throw e; });
     const to = r.status >= 300 && r.status < 400 && r.headers.get('location');
     if (!to) return { url: ok.url, html: await r.text() };
     url = new URL(to, ok.url).href;
@@ -104,7 +104,8 @@ export async function openPage(url, http = makeHttpCtx()) {
 // The job page's own description, for boards whose list leaves it out. Most job pages carry it for search engines.
 export async function readPosting(url, open = openPage) {
   if (neverOpen(url)) return null;
-  const { url: at, html } = await open(url);
+  let got; try { got = await open(url); } catch (e) { if (shortLink(url) && e.at && !shortLink(e.at)) return { url: e.at }; throw e; } // where it goes is worth knowing even if that page can't be read
+  const { url: at, html } = got;
   const moved = shortLink(url) && !shortLink(at) ? { url: at } : {};
   for (const [, block] of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     let j; try { j = JSON.parse(block); } catch { continue; }

@@ -17,6 +17,7 @@ export async function jobsCli(cmd, args, say, ask) {
       const r = await searchFromWords(await findModel({ model: opt('model'), url: opt('url') }), words);
       if (r.problems.length) return say(r.problems.join('\n'));
       for (const k of ['titles', 'places', 'remote', 'levels', 'min_salary', 'not_titles', 'not_companies', 'skip_if_says', 'skills']) if (r.search[k]?.length || typeof r.search[k] === 'number') say(`${k}: ${[].concat(r.search[k]).join(', ')}`);
+      if (!r.search.places.length && r.search.remote !== 'only') say(`places: anywhere in ${r.search.countries.join(', ')}. Name a city or state to narrow it down.`);
       if (!/^(y|yes)$/i.test((await ask('\nSave this search? You can change any line later, for example with --places "Tulsa, OK; Broken Arrow, OK". [y/N] ')).trim())) return say('Not saved.');
       saveSearch(r.search); return say('Saved. "opensubmit find" looks for jobs, and "opensubmit judge" has your model read the best ones.');
     }
