@@ -4,6 +4,8 @@ import * as greenhouse from './greenhouse.js';
 import * as lever from './lever.js';
 import * as ashby from './ashby.js';
 import * as smartrecruiters from './smartrecruiters.js';
+import * as workable from './workable.js';
+import * as icims from './icims.js';
 
 // To add a site: write src/sites/<site>.js with an adapt() function, and add it here.
 const SITES = [greenhouse, lever, ashby, smartrecruiters, workable, icims];
