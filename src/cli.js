@@ -27,6 +27,7 @@ Finding jobs:
 opensubmit search             show or change what you're looking for
 opensubmit find               look through every job board (--minutes 20 to stop early)
 opensubmit jobs               the best matches so far (--limit 50)
+opensubmit alerts             the LinkedIn job alerts to turn on for your search
 opensubmit add <file>         add jobs from a saved LinkedIn alert email or a list of links
 opensubmit batch              what was applied to, and what is waiting for you
 opensubmit batch run          apply to the best matches with a model on this computer`;
@@ -49,10 +50,8 @@ const run = async () => {
     if (arg !== 'on') return say(`Auto-submit is ${store.loadConfig().auto_submit ? 'on' : 'off'}. Use "auto-submit on" or "auto-submit off".`);
     // Only a person can switch this on, so an AI running commands for them can't.
     if (!process.stdin.isTTY) { process.exitCode = 1; return say('Only you can switch auto-submit on. Run this yourself in a terminal.'); }
-    const yes = await person((ask) => ask('OpenSubmit will send applications without you pressing Submit. Type yes to switch it on: '));
-    if (yes.trim().toLowerCase() !== 'yes') return say('Left off.');
-    store.saveConfig({ auto_submit: true });
-    return say('Auto-submit is on. It still stops if anything is blank, wrong or needs you.');
+    const { askAutoSubmit } = await import('./setup.js');
+    return person((ask) => askAutoSubmit(say, ask));
   }
   if (['auto-login', 'accounts', 'sign-out', 'mail'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
   if (cmd === 'log') {
@@ -89,7 +88,7 @@ const run = async () => {
     const { applyLocally } = await import('./local.js');
     return person((ask) => applyLocally(arg, { say, ask, model: option('model'), url: option('url') }));
   }
-  if (['search', 'find', 'jobs', 'add', 'batch'].includes(cmd)) {
+  if (['search', 'find', 'jobs', 'alerts', 'add', 'batch'].includes(cmd)) {
     const { jobsCli } = await import('./jobs/cli.js');
     if (cmd !== 'batch' || args[0] !== 'run') return jobsCli(cmd, args, say);
     if (!process.stdin.isTTY) throw new Error('"batch run" asks you questions, so run it yourself in a terminal.');

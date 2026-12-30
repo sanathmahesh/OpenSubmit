@@ -1,11 +1,14 @@
 // Goes through every board and feed, keeps the jobs that fit, and keeps count of what was and was not checked.
 // A full pass over the employer list takes hours, so it carries on where it stopped and can run a little at a time.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { cleanPath } from '../resume.js';
 import { loadProfile } from '../store.js';
 import { change, lock, read, write } from './files.js';
 import { company, placeFit, ruleOut, sameTitle, score, titleFit, yearsWorked } from './match.js';
-import { GAPS, boards, boardsOf, feeds, jobsFromText, neverOpen, readBoard, readPosting, urlKey } from './sources.js';
-import { loadSearch } from './search.js';
+import { GAPS, boards, boardsOf, feeds, jobsFromText, jobsWithoutLinks, neverOpen, readBoard, readPosting, urlKey } from './sources.js';
+import { loadSearch, need } from './search.js';
+import { alertsGap } from './alerts.js';
 
 const HOUR = 36e5;
 const AGAIN = 20 * HOUR; // a board is read once a day
@@ -17,7 +20,6 @@ const TIMEOUT = 90000;
 const GIVE_UP = 8; // refusals or dead connections in a row before a job system is left alone
 const waitFor = (r) => (r.why === 'gone' ? DEAD : r.ok ? AGAIN : SOON);
 
-export const need = () => { const s = loadSearch(); if (!s?.titles.length) throw new Error('No search saved yet. Ask the user what jobs they want, then call save_search.'); return s; };
 const idOf = (url) => crypto.createHash('sha1').update(urlKey(url)).digest('hex').slice(0, 10);
 const sameSearch = (s) => crypto.createHash('sha1').update(JSON.stringify([...s.titles].map((t) => t.toLowerCase()).sort())).digest('hex').slice(0, 12);
 
@@ -169,13 +171,23 @@ export function coverage(all = [...feeds(need()), ...boards()]) {
     return { ...Object.fromEntries(Object.entries(c).filter(([k, v]) => k !== 'why' && (v || ['boards', 'checked', 'left'].includes(k)))), ...(why ? { why } : {}), ...(last.stopped.includes(c.source) ? { stopped: 'it kept refusing or could not be reached, so it was left alone until the next search' } : {}) };
   }).sort((a, b) => b.boards - a.boards);
   const sum = (k) => sources.reduce((n, x) => n + (x[k] || 0), 0);
-  return { boards: sum('boards'), checked: sum('checked'), left: sum('left'), failed: sum('failed'), closed_boards: sum('closed_boards'), sources, not_covered: GAPS };
+  return { boards: sum('boards'), checked: sum('checked'), left: sum('left'), failed: sum('failed'), closed_boards: sum('closed_boards'), sources, not_covered: [alertsGap(), ...GAPS] };
 }
 
 // Adds jobs from a pasted LinkedIn alert email or from links, then looks for each one on the employer's own board.
+export async function addFromFile(file) {
+  if (!/\.(eml|mbox|txt)$/i.test(cleanPath(file))) throw new Error('Save the email as a .eml or .txt file first.');
+  return addFromText(fs.readFileSync(cleanPath(file), 'utf8'));
+}
 export async function addFromText(text, { reader = readBoard, opener = readPosting, look = boardsOf } = {}) {
-  const got = jobsFromText(text);
-  if (!got.length) return { added: 0, message: 'No job links found in that text.' };
+  const got = jobsFromText(text); const missing = [];
+  // An email that lost its links when it was copied: only jobs found on the employer's own board have somewhere to apply.
+  if (!got.some((j) => j.source === 'LinkedIn alert')) for (const j of jobsWithoutLinks(text)) {
+    const hit = await findDirect([j], { reader, look });
+    if (hit.length) got.push(...hit.map((x) => ({ ...x, source: j.source }))); else missing.push(`${j.title}, ${j.company} (${j.location})`);
+  }
+  const lost = missing.length ? { no_link: missing, message: "The email lost its links when it was copied, and the jobs under no_link were not found on the employer's own board. To keep them, save the email as a file and add that." } : {};
+  if (!got.length) return { added: 0, ...(missing.length ? lost : { message: 'No jobs found in that text. If it is a LinkedIn alert, save the email as a file and add that: copying can lose its links.' }) };
   for (const j of got) if (!j.title && !neverOpen(j.url)) { try { const { closed, ...p } = (await opener(j.url)) || {}; Object.assign(j, Object.fromEntries(Object.entries(p).filter(([, v]) => v))); if (closed) j.shut = true; } catch { /* the link itself is still worth keeping */ } }
   const direct = await findDirect(got, { reader, look });
   const ids = change('jobs.json', {}, (list) => {
@@ -184,7 +196,7 @@ export async function addFromText(text, { reader = readBoard, opener = readPosti
     return got.map((j) => { const e = byKey.get(urlKey(j.url)); e.pasted = true; if (j.shut) e.closed = Date.now(); return e.id; });
   });
   const list = read('jobs.json', {}); const s = loadSearch();
-  return { added: ids.length, jobs: ids.map((id) => { const j = list[id]; const out = s?.titles.length && j.title ? ruleOut(j, s) : null; return { id, title: j.title || 'unknown', company: j.company, url: j.url, ...(j.closed ? { closed: true } : {}), ...(out ? { does_not_fit: out } : {}), ...(j.direct ? {} : { open_yourself: true }) }; }) };
+  return { added: new Set(ids).size, ...lost, jobs: [...new Set(ids)].map((id) => { const j = list[id]; const out = s?.titles.length && j.title ? ruleOut(j, s) : null; return { id, title: j.title || 'unknown', company: j.company, url: j.url, ...(j.closed ? { closed: true } : {}), ...(out ? { does_not_fit: out } : {}), ...(j.direct ? {} : { open_yourself: true }) }; }) };
 }
 async function findDirect(jobs, { reader, look }) {
   const out = []; const seen = new Map();

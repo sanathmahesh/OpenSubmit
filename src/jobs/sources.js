@@ -23,9 +23,8 @@ export const feeds = (search) => ['remoteok', 'remotive', 'weworkremotely', 'him
   .map((id) => ({ system: id, url: `feed:${id}`, name: label[id] || id[0].toUpperCase() + id.slice(1), feed: true, employer: EMPLOYER.includes(id) }))
   .concat(search.titles.map((t) => ({ system: 'amazon', url: `feed:amazon:${t.toLowerCase()}`, name: 'Amazon', feed: true, employer: true, entry: { amazon: { base_query: t } } })));
 
-// Places nobody can read this way, so the person knows what the list is missing.
+// Places nobody can read this way (LinkedIn is in alerts.js), so the person knows what the list is missing.
 export const GAPS = [
-  { source: 'LinkedIn', why: 'LinkedIn forbids automated reading and can limit accounts that do it, so OpenSubmit never opens it. Jobs come in from LinkedIn alert emails the user pastes or forwards. Anything LinkedIn does not email is only found if it is also on the employer\'s own board.' },
   { source: 'Indeed, Glassdoor and ZipRecruiter', why: 'they have no open feed and block automated reading. Their jobs are only found on the employer\'s own board.' },
   { source: 'Employers on Rippling, BambooHR, iCIMS and UKG', why: 'left out because of terms of use or missing permission. Paste a link to add one.' },
 ];
@@ -59,6 +58,20 @@ export function jobsFromText(text) {
     if (!(HOSTS.test(u.hostname) || u.searchParams.has('gh_jid')) || (u.pathname.length < 5 && !u.search)) continue;
     if (!out.some((j) => urlKey(j.url) === urlKey(u.href))) out.push({ title: '', url: u.href, company: '', location: '', source: 'pasted link', board: 'pasted', direct: true });
   }
+  return out;
+}
+
+// Copying an email often drops its links. What is left is a title with "Company · Place" under it,
+// which is enough to look for the job on the employer's own board.
+export function jobsWithoutLinks(text) {
+  if (!/linkedin|job alert/i.test(text)) return [];
+  const lines = String(text).split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean); const out = [];
+  lines.forEach((l, i) => {
+    const m = /^(.{2,80}?) · (.{2,80})$/.exec(l); const title = lines[i - 1];
+    if (!m || !title || title.length > 120 || title.includes(' · ') || /job alert|https?:|@|linkedin/i.test(title) || /linkedin|unsubscribe|https?:|\b(alumni|connections?)\b/i.test(l)) return;
+    const way = /\((remote|hybrid|on-?site)\)/i.exec(m[2])?.[1].toLowerCase().replace('-', '');
+    out.push({ title, company: m[1], location: m[2].replace(/\s*\((remote|hybrid|on-?site)\)/i, '').trim(), ...(way ? { workplace: way } : {}), source: 'LinkedIn alert', board: 'pasted', direct: false });
+  });
   return out;
 }
 

@@ -87,13 +87,13 @@ Tell your AI: "Find jobs for me and apply to the best ones." It asks what you wa
 - The first full search takes hours. It carries on where it stopped, and reads each board at most once a day.
 - Every job gets a score from 0 to 100. Batches take jobs at 70 or above, 10 a day at most. Change both with `search --match_threshold 80 --daily_cap 5`.
 - It always lists the sources that failed or that it can't read, so you know what's missing.
-- LinkedIn limits accounts that use tools like this, so OpenSubmit never opens it. Turn on LinkedIn job alerts and paste the emails, or save one and run `add <file>`. If the employer has its own board, OpenSubmit applies there.
+- LinkedIn limits accounts that use tools like this, so OpenSubmit never opens it. It works out which LinkedIn job alerts fit your search and gives you a link to turn on each one. Then save each alert email as a file (in Gmail: the three dots, then Download message) and give it to your AI or run `add <file>`. Pasting works too, but it can lose the links. Alerts only cover what LinkedIn matches and emails, not every job. If the employer has its own board, OpenSubmit applies there.
 
 The job readers and the employer list come from [career-ops](https://github.com/career-ops-hq/career-ops) (MIT and CC BY 4.0). Details are in `src/vendor/career-ops/README.md`.
 
 ## What it won't do
 
-- **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
+- **Press Submit**, unless you switch that on. Setup asks you once, and you can change it later with `~/.opensubmit/opensubmit auto-submit on` or `off`. Only you can switch it on, by typing `yes` in a terminal. Even then it stops if anything is blank, wrong or needs you.
 - **Show a password to your AI.** Each Workday account gets its own random password, kept in your computer's keychain and typed only on that company's site.
 - **Read your mail without being told to.** Emailed codes are yours to enter unless you connect an inbox. Then it is opened read-only while a sign-in waits, and your AI never sees any of it.
 - **Get past a CAPTCHA.** It hands it to you.

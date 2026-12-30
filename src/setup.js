@@ -133,6 +133,19 @@ export async function askStanding(say, ask) {
   return true;
 }
 
+// The one switch that lets OpenSubmit send applications. Only the whole word yes turns it on; Enter leaves it off.
+export async function askAutoSubmit(say, ask) {
+  const { saveConfig } = await import('./store.js');
+  say(`\nShould OpenSubmit press Submit for you?
+- It only does when every required box is filled, every box reads back right, and the page shows no errors or CAPTCHA.
+- If anything is off, it stops and says why, and you press Submit.
+- A sent application can't be taken back, and some companies only accept one per job.
+- If you're not sure, leave it off, check a few applications yourself first, then switch it on.`);
+  const on = (await ask('Type yes to switch it on, or press Enter to press Submit yourself: ')).trim().toLowerCase() === 'yes';
+  saveConfig({ auto_submit: on, asked_auto_submit: true });
+  say(on ? '✓ Auto-submit is on. "auto-submit off" stops it.' : 'Auto-submit is off. "auto-submit on" starts it.');
+}
+
 export async function setup(say, ask) {
   say('Setting up OpenSubmit.\n');
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 });
@@ -167,6 +180,7 @@ export async function setup(say, ask) {
   if (ask) await askStanding(say, ask);
   if (ask && !loadConfig().auto_login) await (await import('./accounts-cli.js')).askAutoLogin(say, ask);
   if (ask && loadConfig().auto_login && !loadConfig().asked_email_codes) await (await import('./accounts-cli.js')).askEmailCodes(say, ask);
+  if (ask && !loadConfig().auto_submit && !loadConfig().asked_auto_submit) await askAutoSubmit(say, ask);
 
   say(`\n${ready ? 'Ready.' : 'Almost ready. Fix the ✗ lines above.'} What to do next:`);
   if (works) {
