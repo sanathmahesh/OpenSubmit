@@ -6,6 +6,8 @@ import { Harness } from './harness.js';
 import { loadConfig, loadProfile, saveProfile, PROFILE_EXAMPLE } from './store.js';
 import { checkProfile, describeProfile } from './profile.js';
 import { readResume } from './resume.js';
+import { letterLocally, tailorLocally } from './tailor/local.js';
+import { settings } from './tailor/documents.js';
 
 const PLACES = ['http://127.0.0.1:11434/v1', 'http://127.0.0.1:1234/v1', 'http://127.0.0.1:8080/v1']; // Ollama, LM Studio, llama.cpp
 const getJson = async (u, ms = 3000) => { const r = await fetch(u, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error(`${u} said ${r.status}`); return r.json(); };
@@ -149,6 +151,11 @@ export async function applyLocally(url, { say, ask, model, url: at, harness: h =
     }
     if (v.state !== 'form') break;
     say(`\n${v.page || v.job}`);
+    // With nobody there to see a reworded resume, the person's own file is used, unless they switched that review off.
+    if (m && !(away && settings().review)) {
+      const helper = { say, ask, think: (system, user, schema) => askModel(m, system, user, schema) };
+      await tailorLocally(h, helper); await letterLocally(h, helper);
+    } else if (h.log?.rec.documents?.resume) h.tailors = true; // made for this job in an earlier run
     await fillPage(m, h, say, ask, earlier);
     const before = v.page;
     v = await h.next();

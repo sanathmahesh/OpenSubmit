@@ -55,7 +55,7 @@ Visa, salary and personal questions use the answers you gave during setup. If a 
 
 ### On a site it doesn't know
 
-OpenSubmit has special support for Workday, Greenhouse, Lever and Ashby. On any other site, your own AI finds its way: it gets a numbered list of what's on the page and picks what to click, one step at a time, until it reaches the form. If that leads to a site OpenSubmit knows, the usual way takes over.
+OpenSubmit has special support for Workday, Greenhouse, Lever, Ashby and Workable. Support for SmartRecruiters and iCIMS is new and has only been tried on practice forms. On any other site, your own AI finds its way: it gets a numbered list of what's on the page and picks what to click, one step at a time, until it reaches the form. If that leads to a site OpenSubmit knows, the usual way takes over.
 
 The limits stay the same there, because code checks every step. The AI can't press anything that may send the application, type a password, answer a visa, salary or personal question for you, or follow a link out of a form you've started. If it isn't clear what a button does, it's left to you. So expect to help a little more often on these sites.
 
@@ -91,6 +91,17 @@ Tell your AI: "Find jobs for me and apply to the best ones." It asks what you wa
 
 The job readers and the employer list come from [career-ops](https://github.com/career-ops-hq/career-ops) (MIT and CC BY 4.0). Details are in `src/vendor/career-ops/README.md`.
 
+## A resume for each job
+
+Before your resume goes into a form, your AI can fit it to that job: the lines that matter most move up, and some get clearer words. You see every change and the finished PDF first, and nothing is used until you say yes. If the form takes a cover letter, it can write one the same way.
+
+- **It can't add things.** Your titles, employers, dates and schools are copied from your profile. Every reworded line is checked by code against the same line in your resume, so a new skill, a different number, or "led" where you wrote "helped" is refused. Code can't judge meaning perfectly, so still read it.
+- **You choose how much it changes.** `tailoring full` rewords lines, `tailoring light` only moves them or leaves them out, and `tailoring off` sends your own file.
+- **It uses its own simple layout**, not the design of your original. To send your own file for one job, just say so.
+- What was sent, and every change, is kept in that application's folder.
+
+The page designs come from career-ops too.
+
 ## Let it run by itself
 
 ```
@@ -102,7 +113,7 @@ Every day at that time it looks for new jobs, applies to the best ones and leave
 - Your computer has to be on, with you logged in. If it was asleep or off, the run starts when you're back that day. A closed laptop pauses it.
 - Your daily limit and your auto-submit choice still count. With auto-submit off, it fills applications in and sends nothing.
 - Anything that needs you is set aside. `finish` opens each one again, already filled in, and asks only what's missing. `summary` shows what the last run did.
-- Each job gets a fresh start of your own Claude Code, Codex or local model, with OpenSubmit's form tools only: no files, no commands and no web access. It can't answer as if it were you.
+- Each job gets a fresh start of your own Claude Code, Codex or local model, with OpenSubmit's form tools only: no files, no commands and no web access. It can't answer as if it were you, and it sends your own resume, not a reworded one, unless you ran `tailoring review off`.
 - Setting it up tries everything once, without applying to anything, so you find out about a missing sign-in or permission then and not at 8 in the morning.
 
 **Your AI plan.** Runs use the AI's own sign-in and count towards your plan's limits. Anthropic says [`claude -p` draws from your subscription's limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan), which [assume ordinary, individual use](https://code.claude.com/docs/en/legal-and-compliance). OpenAI [recommends an API key for automatic runs](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md). A model on your own computer has no such limits. These rules change, so check them yourself.
@@ -161,6 +172,9 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | Filling a whole practice form that copies Workday's quirks | Yes, by automatic tests |
 | Stopping before Submit when something is off | Yes, on the practice form |
 | Greenhouse, Lever and Ashby forms | Yes, two real jobs on each, filled with made-up details up to Submit. Never sent, and their CAPTCHAs are untested |
+| Workable forms | Yes, two real jobs, one filled up to Submit with made-up details. Never sent, and its CAPTCHA is untested |
+| SmartRecruiters forms | Only a made-up practice form. On two real jobs it reached the application, met a CAPTCHA and stopped for the user, as it should |
+| iCIMS forms | Only a made-up practice form. No real one has been opened yet |
 | Sites it doesn't know | Partly. A made-up careers site, by automatic tests with set clicks. Also one real form each on Greenhouse, Lever and Ashby with their special support switched off: it filled the basics, left some lists and extra questions for the AI or you, and refused to press Submit. No AI has done a whole one yet |
 | Reading PDF and Word resumes | Yes, on a made-up resume |
 | Making a profile with a small local model (Qwen3 4B in Ollama) | Yes, on one made-up resume. It made a few mistakes, and the checks caught some of them, so read it before you save |
