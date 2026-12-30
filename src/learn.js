@@ -127,6 +127,13 @@ export async function autofillLearned(h) {
   const out = await h.autofill();
   if (!out.filled || out.state) return out;
   const add = (r) => { out.filled = [...new Set([...out.filled, ...r.filled])]; out.problems = [...out.problems, ...r.problems]; if (r.still_needed) out.still_needed = r.still_needed; };
+  // Boxes the profile's answer didn't stick in, where the AI found another way last time.
+  const { how = {} } = site(hostOf(h));
+  for (const p of [...out.problems]) {
+    const way = typeof p.wanted === 'string' && p.wanted !== '[personal]' && how[print(p.id)];
+    if (!way || way === 'chips' || !(await doIt(h, p.id, p.wanted, way, false)).ok) continue;
+    h.who[p.id] = 'your profile'; out.filled.push(p.id); out.problems = out.problems.filter((x) => x !== p); out.still_needed = out.still_needed?.filter((x) => x !== p.id);
+  }
   // What the person was asked once, word for word.
   const s = await h.scan();
   const again = Object.fromEntries((s?.fields || []).filter((f) => !f.value && !needsPerson(f) && !h.trouble[f.id]).map((f) => [f.id, factFor(f.label)]).filter(([, v]) => v !== undefined));
