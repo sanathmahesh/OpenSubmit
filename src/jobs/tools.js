@@ -6,7 +6,7 @@ import { addEmployers } from './employers.js';
 import { addFound, addFromFile, addFromText, coverage, judgeJobs, isSearching, ranked, startSearch } from './find.js';
 import { linkedinAlerts } from './alerts.js';
 import { batchReport, finishJob, inBatch, nextJob, putAside } from './batch.js';
-import { askLater, facts, openQuestions, saveAnswers } from '../facts.js';
+import { askLater, facts, jobAnswers, openQuestions, saveAnswers } from '../facts.js';
 
 const short = (c) => ({ boards: c.boards, checked: c.checked, left: c.left, failed: c.failed, closed_boards: c.closed_boards,
   sources: c.sources.filter((s) => s.checked || s.failed || s.stopped).map((s) => ({ source: s.source, checked: s.checked, of: s.boards, ...(s.failed ? { failed: s.failed, why: s.why } : {}), ...(s.partly_read ? { partly_read: s.partly_read } : {}), ...(s.stopped ? { stopped: s.stopped } : {}) })),
@@ -39,7 +39,7 @@ export async function find({ wait_seconds = 45 } = {}) {
   return { state: done ? 'finished' : 'still_searching', checked_now: run.checked, new_jobs: run.found, message: done ? 'Every board that was due has been tried. Tell the user what failed and what is not covered.' : `Still going: ${c.left} boards left. It carries on while this is open, and picks up where it stopped next time. Call get_jobs for the list so far.`, coverage: short(c) };
 }
 
-export function addJobTools(tool, h) {
+export function addJobTools(tool, h, { alone = false } = {}) {
   const list = z.array(z.string()).optional();
   tool('save_search', 'Save what jobs the user wants, in any kind of work. Call it with nothing first: it returns the saved search and how to pick titles. The user says it in plain words; you turn that into settings and show them. Take skills from their resume. Never guess pay, level or where they want to work: ask. Raise daily_cap or lower match_threshold only when the user says so.',
     { wish: z.string().optional().describe('what the user wants and does not want, in their own words'), titles: list, not_titles: list, levels: z.array(z.enum(['intern', 'entry', 'senior', 'lead', 'executive'])).optional(), places: list.describe('with the towns around them that the user could get to'), remote: z.enum(['yes', 'no', 'only']).optional(), countries: list, skills: list, years: z.number().nullable().optional(), min_salary: z.number().nullable().optional(), currency: z.string().optional(), skip_if_says: list.describe('leave out jobs whose description has any of these words'), not_companies: list, first_companies: list, posted_within_days: z.number().nullable().optional(), match_threshold: z.number().optional(), daily_cap: z.number().optional(), company_cap: z.number().optional() },
@@ -55,13 +55,15 @@ export function addJobTools(tool, h) {
   tool('add_jobs', 'Add single openings: ones you found on the web (jobs), links the user pastes (text), or a LinkedIn job alert email they paste or save as a file. LinkedIn itself is never opened.',
     { jobs: z.array(z.object({ title: z.string(), company: z.string(), place: z.string().optional(), url: z.string().describe('the opening on the employer\'s own site'), description: z.string().optional() })).max(30).optional(), text: z.string().optional(), file: z.string().optional().describe('full path to a saved .eml or .txt') }, ({ jobs, text, file }) => (jobs?.length ? addFound(jobs) : file ? addFromFile(file) : addFromText(text || '')));
   tool('next_job', 'The next job to apply to: the best one at or above the match threshold, if the daily cap allows. Apply to it, then call finish_job.', {}, () => nextJob());
-  tool('ask_later', 'The open job needs facts that only the user has, such as "Do you have an active RN license?", and they are not here to ask. Saves the questions, lets this job wait, and you carry on with next_job. If the user is here, just ask them. Write each question so it makes sense on its own, and so the answer can be used for other jobs too.',
+  tool('ask_later', alone ? 'The open job needs facts that only the person has, such as "Do you have an active RN license?". Saves the questions for them and lets this job wait for a later run. Call it once with all of them. Copy each question word for word from the form.' : 'The open job needs facts that only the user has, such as "Do you have an active RN license?", and they are not here to ask. Saves the questions, lets this job wait, and you carry on with next_job. If the user is here, just ask them. Write each question so it makes sense on its own, and so the answer can be used for other jobs too.',
     { questions: z.array(z.string()).min(1).max(20) }, ({ questions }) => {
       if (!h?.url || !h.log) return { message: 'No job is open. Call open_job first.' };
       const j = inBatch(h.url) || {};
+      // Asked and answered once already. Asking again in other words could go on every day.
+      if (alone && j.state && jobAnswers(h.url).asked) return { message: 'The person already answered questions for this job once. Use those answers. If more is needed, call finish_job with "needs_user" and say what in the note.' };
       const r = askLater({ url: h.url, title: j.title || h.job, company: j.company, questions });
       if (!r.waiting.length) return { ...r, message: r.already_known ? 'Nothing to wait for. Use the answers in already_known.' : 'Nothing was saved.' };
-      return { ...r, in_batch: Boolean(putAside(h.url)), message: 'Saved. Go on with the next job. Ask the user everything in one message at the end, then call save_answers.' };
+      return { ...r, in_batch: Boolean(putAside(h.url)), message: alone ? 'Saved. This job waits for the answers. Stop here.' : 'Saved. Go on with the next job. Ask the user everything in one message at the end, then call save_answers.' };
     });
   tool('save_answers', 'Save what the user answered to the questions from ask_later, by id. Facts about them are kept and never asked again. Only send what the user said in their own words. Returns the jobs that can go on. Leave answers out to see the open questions.',
     { answers: z.record(z.string(), z.string()).optional() }, ({ answers }) => (answers ? { ...saveAnswers(answers), next: 'Go on with these: call next_job for jobs from a batch, or open_job with the url for others. Visa and pay answers given here count for that one job. To use one for later jobs, the user can type it on the tracker page and tick the box, or run "opensubmit answers".' } : { questions_waiting: openQuestions(), known: facts() }));

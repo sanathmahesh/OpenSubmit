@@ -52,6 +52,11 @@ export function jobAnswers(url) {
   const key = keyOf(url); const mine = Object.values(read(ASKS, {})).filter((q) => about(q, key));
   return { asked: mine.length, open: mine.filter((q) => !q.answered_at).length, answers: Object.fromEntries(mine.filter((q) => q.answered_at).map((q) => [q.question, q.answer])) };
 }
+// With nobody there, code decides what the person said: only the exact question they were asked, with the exact answer they gave.
+export function saidBefore(url, given) {
+  const was = new Map(Object.entries(jobAnswers(url).answers).map(([q, a]) => [norm(q), norm(a)]));
+  return Object.keys(given).filter((id) => [id, id.split(' / ').at(-1)].some((x) => was.has(norm(x)) && was.get(norm(x)) === norm([].concat(given[id]).join(', '))));
+}
 export function doneWaiting(url) {
   const key = keyOf(url);
   if (!Object.values(read(ASKS, {})).some((q) => about(q, key))) return;

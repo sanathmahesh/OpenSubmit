@@ -1,6 +1,7 @@
 // Starts the person's own Claude Code or Codex with nobody there to answer it.
 // It runs the program they installed, signed in the way they signed in. OpenSubmit never sees or passes on that sign-in.
 // Each start gets one job and OpenSubmit's form tools, and nothing else: no files, no commands, no web, no other connected apps.
+// The search for jobs is a separate start (web). It can read the web, so it gets no form and nothing private.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,18 +14,18 @@ const cli = path.resolve(import.meta.dirname, '..', 'cli.js');
 // An empty folder, so no project's own instructions or settings get in.
 const emptyRoom = () => { const d = path.join(home(), 'run'); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
 
-export function claudeArgs(server, { model, dir = emptyRoom() } = {}) {
+export function claudeArgs(server, { model, web = false, dir = emptyRoom() } = {}) {
   const f = path.join(dir, 'claude-tools.json'); // a file, so it stays off the command line, where other programs can read it
   fs.writeFileSync(f, JSON.stringify({ mcpServers: { opensubmit: { command: server[0], args: server.slice(1), env: serverEnv() } } }), { mode: 0o600 });
-  return ['-p', '--output-format', 'json', '--mcp-config', f, '--strict-mcp-config', '--tools', '', '--allowedTools', 'mcp__opensubmit',
+  return ['-p', '--output-format', 'json', '--mcp-config', f, '--strict-mcp-config', '--tools', web ? 'WebSearch,WebFetch' : '', '--allowedTools', `mcp__opensubmit${web ? ',WebSearch,WebFetch' : ''}`,
     '--permission-mode', 'dontAsk', '--disable-slash-commands', '--no-session-persistence', ...(model ? ['--model', model] : [])];
 }
 // Single quotes make these plain TOML words, so backslashes in a Windows path are safe.
 const toml = (s) => { if (s.includes("'")) throw new Error(`Codex can't be started from a folder with ' in its name: ${s}`); return `'${s}'`; };
-export function codexArgs(server, { model, extra = [] } = {}) {
+export function codexArgs(server, { model, web = false, extra = [] } = {}) {
   const set = (k, v) => ['-c', `mcp_servers.opensubmit.${k}=${v}`];
   return ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--sandbox', 'read-only', '--json',
-    ...CODEX_OFF.flatMap((x) => ['--disable', x]), '-c', "web_search='disabled'",
+    ...CODEX_OFF.flatMap((x) => ['--disable', x]), '-c', `web_search='${web ? 'live' : 'disabled'}'`,
     ...set('command', toml(server[0])), ...set('args', `[${server.slice(1).map(toml).join(',')}]`),
     ...set('env', `{${Object.entries(serverEnv()).map(([k, v]) => `${k}=${toml(v)}`).join(',')}}`),
     ...set('default_tools_approval_mode', "'approve'"), ...set('tool_timeout_sec', '900'), ...set('startup_timeout_sec', '60'), ...set('required', 'true'),
@@ -58,11 +59,11 @@ const firstLine = (s) => String(s || '').split('\n').map((l) => l.trim()).find(B
 export const NAMES = { claude: 'Claude Code', codex: 'Codex', local: 'A model on this computer' };
 
 // Gives { ok, late, why, text }. ok only means the AI itself worked. What happened to the job is in the application log.
-export async function askAi({ ai, model, prompt, tools = [], minutes = 20, env = process.env, extra }) {
+export async function askAi({ ai, model, prompt, tools = [], web = false, minutes = 20, env = process.env, extra }) {
   const exe = onPath(ai);
   if (!exe) return { ok: false, why: `${NAMES[ai]} was not found. If you moved or reinstalled it, set the schedule again.` };
   const server = [process.execPath, cli, 'mcp', ...tools]; const cwd = emptyRoom();
-  const args = ai === 'claude' ? claudeArgs(server, { model }) : codexArgs(server, { model, extra });
+  const args = ai === 'claude' ? claudeArgs(server, { model, web }) : codexArgs(server, { model, web, extra });
   // Claude Code would otherwise move a slow form step to the background, and its answer would be lost.
   const r = await start(exe, args, prompt, { minutes, cwd, env: { ...env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } });
   if (r.late) return { ok: false, late: true, why: `It took longer than ${minutes} minutes` };

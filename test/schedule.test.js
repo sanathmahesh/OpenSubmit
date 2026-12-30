@@ -18,6 +18,7 @@ const { readClaude, readCodex } = await import('../src/schedule/ai.js');
 const { earlier, finish, waiting } = await import('../src/schedule/finish.js');
 const { read, write } = await import('../src/jobs/files.js');
 const { finishJob } = await import('../src/jobs/batch.js');
+const { openQuestions } = await import('../src/facts.js');
 const { AppLog, jobKey, saveConfig, saveProfile } = await import('../src/store.js');
 const { saveSearch } = await import('../src/jobs/search.js');
 
@@ -72,24 +73,24 @@ test('a run applies to each job, believes the log over the AI, and writes down w
     if (job.id === '4') { log(job, 'ready'); return { ok: false, late: true, why: 'It took longer than 20 minutes' }; }
     return { ok: true, text: 'I submitted everything!' };
   };
-  const r = await run({ plan, scheduled: true, search, apply, next: jobs('1', '2', '3', '4', '5'), ready: async () => null });
+  const r = await run({ plan, scheduled: true, search, apply, next: jobs('1', '2', '3', '4', '5'), further: async () => ({ found: 1 }), ready: async () => null });
   assert.equal(r.state, 'finished'); assert.deepEqual(r.jobs.map((j) => j.state), ['submitted', 'needs_user', 'skipped', 'ready', 'needs_user']);
-  assert.equal(r.message, 'Found 4 new jobs, sent 1 application, passed over 1. 3 applications are waiting for you: run "opensubmit finish".');
+  assert.equal(r.message, 'Found 5 new jobs, sent 1 application, passed over 1. 3 applications are waiting for you: run "opensubmit finish".');
   const saved = runs().at(-1); assert.equal(saved.scheduled, true); assert.equal(saved.sent.length, 1); assert.equal(saved.waiting.length, 3); assert.ok(saved.ended);
   assert.equal(waiting().length, 3); assert.equal(saved.jobs[1].note, 'Do the CAPTCHA.');
 });
 
 test('when the AI itself stops, the job goes back on the list and the run ends', async () => {
   let tries = 0;
-  const r = await run({ plan, search, apply: async () => { tries++; return { ok: false, why: "Claude Code stopped: You've hit your weekly limit" }; }, next: jobs('1', '2'), ready: async () => null });
+  const r = await run({ plan, search, apply: async () => { tries++; return { ok: false, why: "Claude Code stopped: You've hit your weekly limit" }; }, next: jobs('1', '2'), further: async () => ({ found: 1 }), ready: async () => null });
   assert.equal(tries, 1); assert.equal(r.state, 'stopped'); assert.match(r.message, /weekly limit/); assert.deepEqual(read('queue.json', {}), {});
 });
 
 test('only one run at a time, and one that was cut off is closed', async () => {
   write('runs.json', [{ id: 'old', started: 1, state: 'running' }]);
-  let go; const first = run({ plan, search: () => ({ found: 0, done: new Promise((r) => { go = r; }) }), next: jobs(), ready: async () => null });
+  let go; const first = run({ plan, search: () => ({ found: 0, done: new Promise((r) => { go = r; }) }), next: jobs(), further: async () => ({ found: 1 }), ready: async () => null });
   await new Promise((r) => { setTimeout(r, 50); });
-  assert.equal((await run({ plan, search, next: jobs(), ready: async () => null })).state, 'busy');
+  assert.equal((await run({ plan, search, next: jobs(), further: async () => ({ found: 1 }), ready: async () => null })).state, 'busy');
   go(); await first;
   assert.deepEqual(runs().map((r) => r.state), ['failed', 'finished']);
   assert.match((await run({ plan })).message, /Nothing was done. There is no saved profile/);
@@ -137,6 +138,57 @@ test('with nobody there the AI gets one job, cannot speak for the person, and th
   site.stop();
   assert.ok(!asked.some((q) => /How Did You Hear/.test(q)), 'asked again');
   assert.equal(read('queue.json', {}).a.state, 'submitted', `${said.join('\n')}\n${asked.join('\n')}`); assert.equal(waiting().length, 0);
+});
+
+test('a job can wait for an answer, and only that exact answer counts as the person\'s own later', async () => {
+  const site = await start(); const url = `${site.url}/open/1`; const VISA = 'Will you now or in the future require sponsorship for employment visa status?';
+  saveProfile({ first_name: 'Asha', last_name: 'Rao', email: 'a@example.com', phone: '4125550100', resume: path.join(import.meta.dirname, 'fixtures/resume.pdf'), work: [{ title: 'Engineer', company: 'Acme', from: '01/2024', to: '02/2025' }], education: [{ school: 'CMU', degree: 'Masters', field: '', from: '2022', to: '2024' }] });
+  saveSearch({ titles: ['Test Engineer'] });
+  const taken = { state: 'taken', at: Date.now(), key: jobKey(url), url, title: 'Test Engineer', company: 'Fake' };
+  const go = async (work) => {
+    const client = new Client({ name: 'test', version: '1' });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(import.meta.dirname, '../src/cli.js'), 'mcp', '--job', 'a'], env: process.env }));
+    const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); try { return JSON.parse(r.content[0].text); } catch { return r.content[0].text; } };
+    try {
+      await call('open_job', { url }); await call('fill_answers', { answers: { 'How Did You Hear About Us?': 'Job Board > LinkedIn', 'Have you worked here before?': 'No' } });
+      await call('next_page'); await call('autofill'); assert.ok(JSON.stringify(await call('next_page')).includes(VISA));
+      await work(call);
+    } finally { await client.close(); }
+    return { ok: true };
+  };
+  const once = (job) => { let n = 0; return async () => (n++ ? { state: 'no_more_jobs' } : (write('queue.json', { a: taken }), { state: 'apply', job: { id: 'a', ...taken }, ...job })); };
+  const opts = { plan, search, further: async () => ({ found: 0 }), ready: async () => null };
+  try {
+    const first = await run({ ...opts, next: once(), apply: () => go(async (call) => {
+      assert.match(JSON.stringify(await call('fill_answers', { answers: { [VISA]: 'No' }, user_said: [VISA] })), /ask_user":\["Will/);
+      assert.equal((await call('ask_later', { questions: [VISA] })).in_batch, true);
+      assert.equal((await call('finish_job', { result: 'needs_user' })).state, 'waiting'); // the question must survive this
+    }) });
+    assert.equal(first.jobs[0].state, 'waiting'); assert.match(first.message, /1 application needs an answer from you/); assert.equal(openQuestions().length, 1);
+    await finish({ say: () => {}, ask: async (q) => (q.includes(VISA) ? 'No' : '') }); assert.equal(openQuestions().length, 0);
+    const second = await run({ ...opts, next: once({ answers: { [VISA]: 'No' } }), apply: (job) => { assert.match(jobPrompt(job), /already answered for this job/); return go(async (call) => {
+      assert.match(JSON.stringify(await call('fill_answers', { answers: { [VISA]: 'Yes' } })), /ask_user":\["Will/);
+      const yes = await call('fill_answers', { answers: { [VISA]: 'No' } }); assert.ok(!yes.ask_user?.includes(VISA) && JSON.stringify(yes.filled).includes('sponsorship'), JSON.stringify(yes));
+      assert.match((await call('ask_later', { questions: ['Do you need a visa?'] })).message, /already answered/); // never the same thing every day
+      await call('finish_job', { result: 'needs_user', note: 'More.' });
+    }); } });
+    assert.equal(second.jobs[0]?.state, 'needs_user', second.message);
+  } finally { site.stop(); }
+});
+
+test('the search start gets the job list and the web, never a form, the profile or a file', async () => {
+  saveSearch({ titles: ['Nurse'] });
+  const { claudeArgs, codexArgs } = await import('../src/schedule/ai.js');
+  assert.ok(claudeArgs(['node'], { web: true }).includes('WebSearch,WebFetch')); assert.ok(!claudeArgs(['node']).join().includes('Web'));
+  assert.ok(codexArgs(['node'], { web: true }).includes("web_search='live'")); assert.ok(codexArgs(['node']).includes("web_search='disabled'"));
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(import.meta.dirname, '../src/cli.js'), 'mcp', '--search'], env: process.env }));
+  try {
+    assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), ['add_employers', 'add_jobs', 'get_jobs', 'judge_jobs']);
+    const secret = path.join(process.env.OPENSUBMIT_HOME, 'secret.txt'); fs.writeFileSync(secret, 'https://job-boards.greenhouse.io/acme/jobs/1');
+    await client.callTool({ name: 'add_jobs', arguments: { file: secret } });
+    assert.deepEqual(read('jobs.json', {}), {});
+  } finally { await client.close(); }
 });
 
 // Uses this computer's own scheduler, so it only runs where that was asked for.

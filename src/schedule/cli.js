@@ -1,5 +1,6 @@
 // opensubmit schedule / run / summary / finish
 import fs from 'node:fs';
+import { openQuestions } from '../facts.js';
 import { change, read, write } from '../jobs/files.js';
 import { loadSearch } from '../jobs/search.js';
 import { loadConfig, saveConfig } from '../store.js';
@@ -118,6 +119,7 @@ export function summaryCommand(say) {
   const r = runs().at(-1);
   if (!r) return say('No runs yet.');
   say(`${new Date(r.started).toLocaleString()}\n${r.message}`);
-  const LABEL = { submitted: 'Sent', ready: 'Filled in, ready for you to submit', needs_user: 'Needs you', unclear: 'Submit was pressed, but no confirmation was seen. Check your email', refused: 'The site did not accept it', skipped: 'Passed over', closed: 'Closed' };
+  const LABEL = { submitted: 'Sent', ready: 'Filled in, ready for you to submit', needs_user: 'Needs you', waiting: 'Waiting for your answer', unclear: 'Submit was pressed, but no confirmation was seen. Check your email', refused: 'The site did not accept it', skipped: 'Passed over', closed: 'Closed' };
+  const open = openQuestions(); if (open.length) say(`\nQuestions for you:\n${open.map((q) => `  ${q.question}`).join('\n')}\nAnswer them with "opensubmit finish" or on the page from "opensubmit tracker".`);
   for (const j of r.jobs || []) say(`\n${LABEL[j.state] || j.state}: ${j.title}, ${j.company}\n  ${j.url}${j.note ? `\n  ${j.note}` : ''}`);
 }
