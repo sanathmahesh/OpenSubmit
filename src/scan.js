@@ -198,7 +198,7 @@ export function scanPage(arg = {}) {
   else if (fields.some((f) => f.type !== 'search' || f.required)) kind = 'form';
   else if (has(/^(apply|apply now|apply for this job)$/i)) kind = 'job';
 
-  const errors = [...document.querySelectorAll('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error')]
+  const errors = [...document.querySelectorAll('[data-automation-id="errorMessage"], [data-automation-id="inputAlert"], [role="alert"], .error, [data-os-error]')]
     .filter(shown).map((e) => clean(e.innerText)).filter((t) => t && /error|required|invalid|must|enter|select/i.test(t) && !/page is loaded/i.test(t));
 
   document.querySelectorAll('[data-opensubmit]').forEach((e) => e.removeAttribute('data-opensubmit'));
