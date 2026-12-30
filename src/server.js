@@ -10,9 +10,11 @@ import { norm } from './rules.js';
 import { profileSaver } from './profile.js';
 import { look, act } from './guide.js';
 import { addJobTools } from './jobs/tools.js';
+import { addTailorTools } from './tailor/tools.js';
 
 const RULES = `You help the user apply to jobs. You write the answers; these tools do the clicking.
 How: open_job, then on every page: autofill, then answer what is left with ONE fill_answers call, then next_page. Repeat until the last page.
+- Before the resume goes in, call tailor_resume once for each job, and cover_letter only if the form asks for one. Both say what to show the user.
 - Only use facts from the profile (get_profile), the resume or the user. Never invent or stretch anything.
 - still_needed lists required questions that are still blank. Answer the ones you have facts for. Ask the user about the rest, all in one message, and wait. Leave optional ones blank.
 - Questions marked ask_user are the user's to answer, never yours to work out. Use what they already told you or ask them, and put those ids in user_said in the same call.
@@ -87,6 +89,7 @@ export function buildServer(h = new Harness()) {
     { profile: z.record(z.string(), z.any()).optional(), user_checked: z.boolean().optional().describe('true only after the user has seen show_user and said it is right') }, save);
   tool('get_log', 'Past applications, and anything in them worth a second look.', {}, () => ({ applications: listApplications().map((r) => ({ job: r.job, url: r.url, status: r.status, started: r.started })), check: checkLog() }));
   addJobTools(tool, h);
+  addTailorTools(tool, h);
   return server;
 }
 export const serve = () => buildServer().connect(new StdioServerTransport());

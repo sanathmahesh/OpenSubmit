@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copies the parts of career-ops that read public job boards, and its list of employers, into src/vendor/career-ops.
+// Copies the parts of career-ops that read public job boards, its list of employers, and two page designs into src/vendor/career-ops.
 // Use: node scripts/update-career-ops.mjs <folder with a clone of career-ops>
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,6 +50,11 @@ while (todo.length) {
 const posing = [...seen].filter((f) => /Mozilla\/5\.0 \((Windows|Macintosh|X11)/.test(fs.readFileSync(path.join(to, f), 'utf8')));
 if (posing.length) throw new Error(`These still pose as a browser: ${posing.join(', ')}`);
 
+// The look of the resume and the cover letter. src/tailor/pdf.js uses the styles and writes its own page.
+for (const f of ['templates/cv-template.jake.html', 'templates/cover-letter-template.html']) {
+  fs.mkdirSync(path.join(to, 'templates'), { recursive: true });
+  fs.copyFileSync(path.join(from, f), path.join(to, f));
+}
 fs.writeFileSync(path.join(to, 'boards.tsv.gz'), zlib.gzipSync(rows.join('\n'), { level: 9 }));
 fs.copyFileSync(path.join(from, 'LICENSE'), path.join(to, 'LICENSE'));
 fs.copyFileSync(path.join(from, 'employers/LICENSE'), path.join(to, 'BOARDS-LICENSE'));
@@ -62,6 +67,6 @@ Copied from https://github.com/career-ops-hq/career-ops at commit \`${commit}\` 
 - The code is under the MIT license in \`LICENSE\`.
 - \`boards.tsv.gz\` is the Employer registry by the career-ops contributors, CC BY 4.0, https://github.com/career-ops-hq/career-ops. See \`BOARDS-LICENSE\` and \`BOARDS-THIRD-PARTY-NOTICES.md\`.
 
-Changes: only the readers OpenSubmit uses are here. The employer list keeps the job system, address and name of each board, without retired boards or boards on ${[...SKIP].join(', ')}. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The hosted career-ops job map is not used.
+Changes: only the readers and page designs OpenSubmit uses are here. The employer list keeps the job system, address and name of each board, without retired boards or boards on ${[...SKIP].join(', ')}. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The hosted career-ops job map is not used.
 `);
 console.log(`${rows.length} boards on ${systems.size} job systems, ${FEEDS.length} feeds, ${seen.size} files, ${Math.round(fs.statSync(path.join(to, 'boards.tsv.gz')).size / 1024)} KB of boards`);
