@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-if (Number(process.versions.node.split('.')[0]) < 20) { console.error(`OpenSubmit needs Node 20 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
+if (Number(process.versions.node.split('.')[0]) < 22) { console.error(`OpenSubmit needs Node 22 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
 
 const [cmd, ...args] = process.argv.slice(2);
 const arg = args.find((a, i) => !a.startsWith('--') && !['--model', '--url'].includes(args[i - 1]));
@@ -19,15 +19,21 @@ opensubmit apply <job link>   apply with a model on this computer (Ollama, LM St
 opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
 opensubmit log                what you applied to, and what looks off
-opensubmit auto-submit on     let it press Submit when everything checks out`;
+opensubmit auto-submit on     let it press Submit when everything checks out
+opensubmit update             get the newest version`;
 
 const run = async () => {
-  if (cmd === 'mcp') { await useChrome(); return (await import('./server.js')).serve(); }
+  if (cmd === 'mcp') {
+    // When the AI app closes, close Chrome too. Windows never tells us to stop, so watch for the pipe ending.
+    process.stdin.once('end', () => (process.listenerCount('SIGTERM') ? process.emit('SIGTERM') : process.exit(0)));
+    await useChrome(); return (await import('./server.js')).serve();
+  }
   if (cmd === 'setup' || cmd === 'init') {
     const { setup } = await import('./setup.js');
     const ok = process.stdin.isTTY ? await person((ask) => setup(say, ask)) : await setup(say);
     process.exitCode = ok ? 0 : 1; return;
   }
+  if (cmd === 'update') return say(`Updated to ${(await import('./setup.js')).update()}. Restart your AI to use it.`);
   const store = await import('./store.js');
   if (cmd === 'auto-submit') {
     if (arg === 'off') { store.saveConfig({ auto_submit: false }); return say('Auto-submit is off. You press Submit.'); }

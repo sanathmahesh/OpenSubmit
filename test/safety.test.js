@@ -111,3 +111,9 @@ test('one Workday job is one job, whatever the link looks like', () => {
   assert.equal(store.jobKey('https://x.wd5.myworkdayjobs.com/careers/details/Engineer_R1'), k);
   assert.equal(store.jobKey('https://x.wd5.myworkdayjobs.com/careers/job/Engineer_R1/apply/applyManually?source=a'), k);
 });
+test('leaving an optional box blank on purpose no longer holds up Submit', async () => {
+  await h.open(`${site.url}/open/job/${++n}`); await h.page.evaluate(() => show(1));
+  const id = 'Education 1 / Field of Study';
+  assert.match((await h.fill({ [id]: 'Software Engineering' })).problems[0].optional, /leave it blank/);
+  assert.ok(h.trouble[id]); await h.fill({ [id]: '' }); assert.equal(h.trouble[id], undefined);
+});

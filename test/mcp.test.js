@@ -29,5 +29,5 @@ test('an AI can drive it the way Claude Code or Codex would', async () => {
     assert.equal((await call('next_page')).page, 'My Experience');
     assert.equal((await call('submit')).state, 'not_submitted');
     assert.equal((await call('get_log')).applications.length, 1);
-  } finally { await client.close(); site.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await client.close(); site.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
