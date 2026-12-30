@@ -369,7 +369,8 @@ export class Harness {
       picked = o;
     } else if (f.type === 'file') {
       // A web page could talk an AI into uploading something private, so any file but the resume needs the person's word.
-      if (!said && path.resolve(String(value)) !== path.resolve(String(loadProfile()?.resume || ''))) return { ok: false, why: 'only the resume in the profile can be uploaded without asking. For another file, ask the user, then send it with its id in user_said' };
+      // The resume and letter OpenSubmit made for this job count too.
+      if (!said && value !== documentFor(this, f)?.value && path.resolve(String(value)) !== path.resolve(String(loadProfile()?.resume || ''))) return { ok: false, why: 'only the resume in the profile can be uploaded without asking. For another file, ask the user, then send it with its id in user_said' };
       if (!fs.existsSync(value)) return { ok: false, why: `file not found: ${value}` };
       if (sameFile(f.value, value)) return { ok: true };
       if (f.value) return { ok: false, why: `there is already a file here: ${f.value}` };
