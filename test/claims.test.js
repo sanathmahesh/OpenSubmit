@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkLine, checkHope } from '../src/claims.js';
+import { checkLine, checkHope } from '../src/tailor/claims.js';
 
 const ok = (text, from, o) => assert.deepEqual(checkLine(text, from, o), [], text);
 const bad = (text, from, re, o) => { const r = checkLine(text, from, o); assert.ok(r.length, `should be refused: ${text}`); if (re) assert.match(r.join(' | '), re); };

@@ -29,7 +29,7 @@ const roots = (s) => new Set(s.trim().split(/\s+/).map(root));
 
 // These words make a claim smaller. Taking one out makes it bigger, so they have to stay.
 const SOFTER = {
-  'who did the work': roots('help assist support contribute aid participate shadow observe collaborate team group together jointly pair co intern volunteer member part'),
+  'who did the work': roots('help assist support contribute aid participate shadow observe collaborate together jointly pair co intern volunteer member part'),
   'how sure or how much': roots('nearly almost about approximately approx around roughly up estimated projected expected potentially partially some several'),
   'whether it was finished or real': roots('plan propose proposal attempt try prototype draft mock simulate toy demo experiment explore pilot future ongoing progress pending'),
   'the level': roots('basic beginner familiar familiarity exposure introductory intermediate learn learning study course coursework class tutorial training bootcamp conversational'),
@@ -48,18 +48,20 @@ const TIMES = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, bn: 1e9, bi
 // A line as a list of numbers, words and breaks.
 export function tokens(line) {
   let s = String(line ?? '').normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/[\u2010\u2011]/g, '-');
-  const nums = [];
-  for (const [re, short] of NAMES) s = s.replace(re, (m) => (/^[A-Z]/.test(m) ? short.toUpperCase() : short));
+  const nums = []; const names = [];
+  for (const [re, short] of NAMES) s = s.replace(re, (m) => { names.push([short, m]); return ` \u0002${names.length - 1}\u0002 `; });
   s = s.replace(NUM, (m, cur, n, unit, at, all) => {
+    if (all[at - 1] === '\u0002' || all[at + m.length] === '\u0002') return m;
     if (at && /[\p{L}\d.]/u.test(all[at - 1]) && !cur) return m; // part of a name, like p99 or v2.1
     const u = (unit || '').toLowerCase(); const v = Number(n.replace(/,/g, '')) * (TIMES[u] || 1);
     nums.push(`${cur || ''}${v}${u === 'percent' ? '%' : TIMES[u] ? '' : u}`); return ` \u0001${nums.length - 1}\u0001 `;
   });
   const out = [];
-  for (const m of s.matchAll(/\u0001(\d+)\u0001|(\.?[\p{L}\p{N}][\p{L}\p{M}\p{N}+#.'%$]*)|([,;:()|\u2013\u2014]|\s-\s)|~/gu)) {
+  for (const m of s.matchAll(/\u0001(\d+)\u0001|\u0002(\d+)\u0002|(\.?[\p{L}\p{N}][\p{L}\p{M}\p{N}+#.'%$]*)|([,;:()|\u2013\u2014]|\s-\s)|~/gu)) {
     if (m[1]) out.push({ kind: 'num', t: nums[m[1]], show: nums[m[1]] });
-    else if (m[2]) {
-      const show = m[2].replace(/[.']+$/, '').replace(/'s$/i, ''); const low = show.toLowerCase();
+    else if (m[2]) { const [short, show] = names[m[2]]; out.push({ kind: 'word', t: root(short), low: short, show, join: false }); }
+    else if (m[3]) {
+      const show = m[3].replace(/[.']+$/, '').replace(/'s$/i, ''); const low = show.toLowerCase();
       if (COUNT[low]) out.push({ kind: 'num', t: String(COUNT[low]), show });
       else out.push({ kind: 'word', t: root(low), low, show, join: JOIN.has(low) });
     } else if (m[0] === '~') out.push({ kind: 'word', t: root('about'), low: 'about', show: '~' });
@@ -74,8 +76,15 @@ const parts = (ts) => {
   for (const x of ts) { if (x.kind === 'break' || ['and', 'while', 'plus'].includes(x.low)) out.push([]); else out.at(-1).push(x); }
   return out.filter((p) => p.length);
 };
+// The closest words to a number say what it measures.
+const near = (p, i) => {
+  const all = p.map((x, j) => [x, Math.abs(j - i)]).filter(([x]) => x.kind === 'word' && !x.join);
+  const least = Math.min(...all.map(([, d]) => d));
+  return all.filter(([, d]) => d === least).map(([x]) => x.t);
+};
 const numbers = (ts) => parts(ts).flatMap((p, clause) => p.flatMap((x, i) => (x.kind !== 'num' ? [] : [{
   n: x.t, clause, words: new Set(content(p).map((w) => w.t)),
+  near: near(p, i),
   next: p[i + 1]?.kind === 'word' && !p[i + 1].join ? p[i + 1].t : null, after: content(p.slice(i + 1)).slice(0, 3).map((w) => w.t),
 }])));
 
@@ -104,7 +113,7 @@ export function checkLine(text, source, { extra = '', letter = false } = {}) {
   for (const x of a) {
     const same = b.filter((y) => y.n === x.n);
     if (!same.length) { if (!numbers(tokens(extra)).some((y) => y.n === x.n)) why.push(`the number ${x.n} is not in the original line`); continue; }
-    const fits = same.some((y) => (b.length < 2 || !y.words.size || [...y.words].some((w) => x.words.has(w))) && (!x.next || (y.next ? y.after.includes(x.next) : y.words.has(x.next) || !y.words.size || b.length < 2)));
+    const fits = same.some((y) => (!y.words.size || (x.near.length ? x.near.some((w) => y.words.has(w) || free.has(w)) : b.length < 2)) && (!x.next || (y.next ? y.after.includes(x.next) : y.words.has(x.next) || !y.words.size || b.length < 2)));
     if (!fits) why.push(`the number ${x.n} is about something else in the original line`);
   }
   const order = (ns, only) => ns.filter((x) => only.has(x.n)).map((x) => x.n).join(' ');
@@ -115,7 +124,8 @@ export function checkLine(text, source, { extra = '', letter = false } = {}) {
 
   const has = new Set(mine.map((x) => x.t));
   for (const [what, words] of Object.entries(SOFTER)) {
-    const need = new Set(theirs.filter((x) => words.has(x.t)).map((x) => x.t));
+    // "with a team" shares the credit. "for 12 internal teams" doesn't.
+    const need = new Set(theirs.filter((x) => words.has(x.t) || (words === HELPED && /^(team|group)$/.test(x.low))).map((x) => x.t));
     const gone = [...need].filter((w) => !has.has(w));
     if (gone.length) why.push(`it drops ${theirs.filter((x) => gone.includes(x.t)).map((x) => `"${x.show}"`).join(', ')}, which says ${what}`);
   }

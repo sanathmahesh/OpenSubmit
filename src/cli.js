@@ -19,6 +19,7 @@ opensubmit apply <job link>   apply with a model on this computer (Ollama, LM St
 opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
 opensubmit answers            your saved visa, salary and personal answers
+opensubmit tailoring          how freely your AI may fit your resume to each job
 opensubmit log                what you applied to, and what looks off
 opensubmit auto-login on      make Workday accounts and sign in by itself
 opensubmit accounts           which accounts it has (save, show or forget one with its job link)
@@ -80,6 +81,7 @@ const run = async () => {
     const { askStanding } = await import('./setup.js');
     return say(await person((ask) => askStanding(say, ask)) ? '\nSaved.' : 'This version cannot save these yet. Run "opensubmit update".');
   }
+  if (cmd === 'tailoring') return (await import('./tailor/cli.js')).tailoringCommand(args, say, person);
   if (cmd === 'fill' && arg) {
     await useChrome();
     const h = new (await import('./harness.js')).Harness();
