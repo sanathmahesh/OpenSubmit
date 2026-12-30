@@ -105,12 +105,13 @@ export function scanPage(arg = {}) {
     if (el.getAttribute('role') === 'combobox') return chosenEls(el).some(seen) || drawnOver(el, 3); // some fade the typing area once something is chosen
     return (el.tagName === 'SELECT' || el.getAttribute('role') === 'spinbutton') && drawnOver(el);
   };
-  // Workday shrinks its month and year boxes, and the typing area of a search box, to nothing. There, look at the box around them.
+  // Workday shrinks its month and year boxes to nothing, and makes the typing area of a used search box see-through. There, look at the box around them.
   const canUse = (el) => {
     if (canSee(el)) return true;
     const r = box(el);
-    if (r.width > 4 && r.height > 4) return false;
-    const around = el.closest(el.getAttribute('role') === 'spinbutton' ? '[data-automation-id^="formField"]' : '[data-automation-id="multiSelectContainer"]');
+    const date = el.getAttribute('role') === 'spinbutton';
+    if (date && r.width > 4 && r.height > 4) return false;
+    const around = el.closest(date ? '[data-automation-id^="formField"]' : '[data-automation-id="multiSelectContainer"]');
     return seen(around) && !muted(around);
   };
   // The words of an element, without the ones a person cannot see (see-through, off the page, tiny).
