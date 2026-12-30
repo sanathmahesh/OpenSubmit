@@ -2,6 +2,7 @@
 if (Number(process.versions.node.split('.')[0]) < 22) { console.error(`OpenSubmit needs Node 22 or newer. This is ${process.version}. Get it from https://nodejs.org`); process.exit(1); }
 
 const [cmd, ...args] = process.argv.slice(2);
+const home = args.indexOf('--home'); if (cmd === 'run' && home >= 0) process.env.OPENSUBMIT_HOME = args[home + 1]; // the computer's scheduler can't set it
 const arg = args.find((a, i) => !a.startsWith('--') && !['--model', '--url'].includes(args[i - 1]));
 const option = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1]; };
 const say = (x) => console.log(typeof x === 'string' ? x : JSON.stringify(x, null, 2));
@@ -33,13 +34,20 @@ opensubmit jobs               the best matches so far (--limit 50)
 opensubmit alerts             the LinkedIn job alerts to turn on for your search
 opensubmit add <file>         add jobs from a saved LinkedIn alert email or a list of links
 opensubmit batch              what was applied to, and what is waiting for you
-opensubmit batch run          apply to the best matches with a model on this computer`;
+opensubmit batch run          apply to the best matches with a model on this computer
+
+By itself, every day:
+opensubmit schedule 8:00      find jobs and apply at this time, while your computer is on
+                              --days weekdays  --with claude  --minutes 30   ("schedule off" stops it)
+opensubmit run                do one such run now
+opensubmit summary            what the last run did
+opensubmit finish             go through the applications that are waiting for you`;
 
 const run = async () => {
   if (cmd === 'mcp') {
     // When the AI app closes, close Chrome too. Windows never tells us to stop, so watch for the pipe ending.
     process.stdin.once('end', () => (process.listenerCount('SIGTERM') ? process.emit('SIGTERM') : process.exit(0)));
-    await useChrome(); return (await import('./server.js')).serve();
+    await useChrome(); return (await import('./server.js')).serve({ jobId: option('job') });
   }
   if (cmd === 'setup' || cmd === 'init') {
     const { setup } = await import('./setup.js');
@@ -97,6 +105,15 @@ const run = async () => {
     if (!process.stdin.isTTY) throw new Error('"batch run" asks you questions, so run it yourself in a terminal.');
     await useChrome();
     return person((ask) => jobsCli(cmd, args, say, ask));
+  }
+  if (cmd === 'schedule') return (await import('./schedule/cli.js')).scheduleCommand(args, say, person);
+  if (cmd === 'summary') return (await import('./schedule/cli.js')).summaryCommand(say);
+  if (cmd === 'run') { await useChrome(); await (await import('./schedule/cli.js')).runCommand(args, say); return process.exit(); } // a slow board may still hold a connection open
+  if (cmd === 'finish') {
+    if (!process.stdin.isTTY) throw new Error('"finish" asks you questions, so run it yourself in a terminal.');
+    await useChrome();
+    const { finish } = await import('./schedule/finish.js');
+    return person((ask) => finish({ say, ask }));
   }
   say(HELP);
 };

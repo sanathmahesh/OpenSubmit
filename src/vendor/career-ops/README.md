@@ -5,4 +5,4 @@ Copied from https://github.com/career-ops-hq/career-ops at commit `281d382958c9f
 - The code is under the MIT license in `LICENSE`.
 - `boards.tsv.gz` is the Employer registry by the career-ops contributors, CC BY 4.0, https://github.com/career-ops-hq/career-ops. See `BOARDS-LICENSE` and `BOARDS-THIRD-PARTY-NOTICES.md`.
 
-Changes: only the readers OpenSubmit uses are here. The employer list keeps the job system, address and name of each board, without retired boards or boards on rippling, bamboohr, icims, ukg, ultipro. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The hosted career-ops job map is not used.
+Changes: only the readers OpenSubmit uses are here, and cli-launch.mjs, which starts an AI program safely on Windows. The employer list keeps the job system, address and name of each board, without retired boards or boards on rippling, bamboohr, icims, ukg, ultipro. Every request says it comes from OpenSubmit; the parts that made requests look like a browser are switched off. The hosted career-ops job map is not used.

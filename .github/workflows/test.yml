@@ -39,6 +39,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm install -g @anthropic-ai/claude-code @openai/codex
+      # Nobody there, no account: the real programs work through a practice form with a pretend model behind them.
+      - run: npm ci
+      - name: A scheduled run, and this computer's own scheduler
+        run: node --test test/real-ai.test.js test/schedule.test.js
+        env: { OPENSUBMIT_TEST_SCHEDULER: '1' }
       - name: Set up from a packed copy, the way npx does it
         run: |
           file=$(npm pack --silent)
