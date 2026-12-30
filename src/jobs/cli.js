@@ -1,7 +1,7 @@
 // opensubmit search / find / jobs / add, for people who like a terminal or want a daily run with cron.
-import fs from 'node:fs';
 import { loadSearch, saveSearch, SEARCH_EXAMPLE } from './search.js';
-import { addFromText, startSearch, stopSearch } from './find.js';
+import { addFromFile, startSearch, stopSearch } from './find.js';
+import { linkedinAlerts } from './alerts.js';
 import { batchReport, finishJob, nextJob } from './batch.js';
 import { jobKey, listApplications } from '../store.js';
 import { listJobs } from './tools.js';
@@ -11,7 +11,7 @@ export async function jobsCli(cmd, args, say, ask) {
   if (cmd === 'search') {
     const next = {};
     for (const [k, v] of Object.entries(SEARCH_EXAMPLE)) { const x = opt(k); if (x !== undefined) next[k] = Array.isArray(v) ? x.split(k === 'places' ? /\s*;\s*/ : /\s*[,;]\s*/).filter(Boolean) : x; }
-    if (Object.keys(next).length) { const r = saveSearch(next); return say(r.saved ? 'Saved.' : r.problems.join('\n')); }
+    if (Object.keys(next).length) { const r = saveSearch(next); return say(r.saved ? 'Saved. "opensubmit alerts" lists the LinkedIn job alerts to turn on for it.' : r.problems.join('\n')); }
     return say(loadSearch() || 'No search yet. Try: opensubmit search --titles "Software Engineer" --places "New York; Pittsburgh, PA"');
   }
   if (cmd === 'find') {
@@ -28,7 +28,15 @@ export async function jobsCli(cmd, args, say, ask) {
     for (const j of l.jobs) say(`${String(j.score).padStart(3)}  ${j.title}, ${j.company || 'company not stated'} (${j.place})\n     ${j.url}${j.open_yourself ? '\n     Open this one yourself.' : ''}`);
     return say(`${l.total} jobs fit. Batches take those at ${l.match_threshold} or above.`);
   }
-  if (cmd === 'add') return say(await addFromText(fs.readFileSync(args[0], 'utf8')));
+  if (cmd === 'alerts') {
+    const nums = (x) => (x ? x.split(',').map(Number) : []);
+    const r = linkedinAlerts({ turned_on: nums(opt('on')), turned_off: nums(opt('off')), ...(opt('most') ? { most: Math.max(1, Number(opt('most')) || 1) } : {}) });
+    for (const a of r.alerts) say(`${a.on ? '[on] ' : '[  ] '}${a.n}. ${a.keywords}, ${a.place}${a.remote ? ', remote' : ''}${a.on ? '' : `\n        ${a.link}`}`);
+    if (r.left_out) say(`\nLeft out to stay under LinkedIn's limit: ${r.left_out.join('; ')}`);
+    if (r.no_longer_needed) say(`\nNot in your search any more, so you can delete these on LinkedIn: ${r.no_longer_needed.join('; ')}`);
+    return say(`\n${r.how.map((x) => `- ${x}`).join('\n')}\n\n${r.limits}\nTo add a saved email: opensubmit add <file>\nAfter you turn some on, run: opensubmit alerts --on 1,2`);
+  }
+  if (cmd === 'add') return say(await addFromFile(args[0] || ''));
   if (cmd === 'batch') return args[0] === 'run' ? runLocally(opt, say, ask) : say(batchReport());
 }
 

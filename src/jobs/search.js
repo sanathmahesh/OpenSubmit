@@ -49,5 +49,6 @@ export function saveSearch(input) {
   const r = checkSearch(input);
   if (r.problems.length) return { saved: false, problems: r.problems };
   write('search.json', r.search);
-  return { saved: true, search: r.search };
+  return { saved: true, search: r.search, next: 'Offer the user linkedin_alerts, which lists the LinkedIn job alerts to turn on for this search.' };
 }
+export const need = () => { const s = loadSearch(); if (!s?.titles.length) throw new Error('No search saved yet. Ask the user what jobs they want, then call save_search.'); return s; };
