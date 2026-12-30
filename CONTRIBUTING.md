@@ -60,7 +60,7 @@ Prefer a fix that works for any site over one that checks for a company's name.
 A change that weakens one of these won't be merged, even if it makes a form work.
 
 1. Never press Submit unless the person switched auto-submit on themselves.
-2. Never ask for, type or store a password or one-time code.
+2. Never let a password or one-time code reach the AI, the log, a picture or an error message. Passwords live only in the system keychain, and only `src/accounts.js` types them, on the exact Workday site they belong to. One-time codes always go to the person.
 3. Never try to get past a CAPTCHA or a block. Hand it to the person.
 4. Never fill a box a person can't see.
 5. Always ask the person about visas, work authorization, background checks, relocation, salary, consent and terms, and about gender, race, disability and veteran status. That second group is never saved.

@@ -51,7 +51,7 @@ Open a new terminal, start `claude` or `codex`, and say:
 1. **"Set up my OpenSubmit profile from my resume."** It shows you what it found and points out anything that isn't in your resume. Nothing is saved until you say it's right.
 2. **"Use OpenSubmit to apply to this job: (link)"**
 
-It will stop and ask you about things only you should answer, like visas and salary. If the company wants an account, you sign in yourself in the Chrome window.
+It will stop and ask you about things only you should answer, like visas and salary. If the company uses Workday and wants an account, OpenSubmit can make it and sign in for you, if you say yes during setup. On other sites you sign in yourself in the Chrome window.
 
 ### With a model on your own computer
 
@@ -85,7 +85,8 @@ The job readers and the employer list come from [career-ops](https://github.com/
 ## What it won't do
 
 - **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
-- **Ask for or type a password** or a sign-in code.
+- **Show a password to your AI.** Each Workday account gets its own random password, kept in your computer's keychain and typed only on that company's site.
+- **Ask for a sign-in code.** Those, and CAPTCHAs, are yours to do.
 - **Get past a CAPTCHA.** It hands it to you.
 - **Answer for you** on visas, background checks, salary, relocation, consent, gender, race, disability or veteran status.
 - **Pick something "close enough"** when a list doesn't have the right choice. It leaves the box blank and tells you.
