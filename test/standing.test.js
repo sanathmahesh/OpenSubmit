@@ -12,7 +12,7 @@ const { needsPerson } = await import('../src/rules.js');
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const SKIP = "I don't want to answer";
-const me = { country: 'United States', work_authorization: 'Yes', sponsorship: 'Yes', relocation: 'Yes', salary: '120000', background_check: 'Yes', gender: 'Woman', race: 'Asian', hispanic: 'No', disability: 'No', veteran: 'I am not a veteran' };
+const me = { country: 'United States', work_authorization: 'Yes', sponsorship: 'Yes', relocation: 'Yes', salary: '120000', background_check: 'Yes', over_18: 'Yes', gender: 'Woman', race: 'Asian', hispanic: 'No', disability: 'No', veteran: 'I am not a veteran' };
 const yn = (label, more) => ({ label, type: 'choice', options: ['Yes', 'No'], ...more });
 const pick = (label, options, more) => ({ label, type: 'select', options, ...more });
 const is = (want, list, saved = me) => assert.deepEqual(list.filter((f) => standingAnswer(f, saved) !== want).map((f) => [f.label, standingAnswer(f, saved)]), []);
@@ -71,6 +71,22 @@ test('personal answers: every kind of veteran, and Hispanic or Latino of any rac
   is('Yes', [yn('Are you a veteran?')], v('I am a veteran, but not a protected veteran')); is('No', [yn('Are you a protected veteran?')], v('I am a veteran, but not a protected veteran'));
   const four = ['I am not a veteran', 'I am a veteran, but not a protected veteran', 'I am a protected veteran']; for (const x of four) is(x, [pick('Veteran status', four)], v(x));
   is(RACE[0], [pick('Race/Ethnicity', RACE)], { ...me, hispanic: 'Yes' }); is(undefined, [pick('Race/Ethnicity', RACE)], { ...me, hispanic: undefined });
+});
+test('the wordings on a real Adobe form', () => {
+  const ethnicity = ['American Indian or Alaska Native (Not Hispanic or Latino)', 'Asian (Not Hispanic or Latino)', 'Black or African American (Not Hispanic or Latino)', 'Hispanic or Latino', 'White (Not Hispanic or Latino)', 'Declined to State'].map((o) => `${o} (United States of America)`);
+  const gender = ['Female', 'Male', 'Not declared'];
+  const based = 'Are you of legal age to work in the country in which this position will be based?';
+  is('Yes', [yn('Are you willing to submit a background check during the hiring process?'), yn(based)]);
+  is('Female', [pick('Please select your gender.', gender)]); is(ethnicity[1], [pick('Please select your ethnicity.', ethnicity)]); is(ethnicity[3], [pick('Please select your ethnicity.', ethnicity)], { ...me, hispanic: 'Yes' });
+  const no = { ...me, gender: SKIP, race: SKIP, hispanic: 'No' };
+  is('Not declared', [pick('Please select your gender.', gender)], no); is(ethnicity[5], [pick('Please select your ethnicity.', ethnicity)], no);
+  is(ethnicity[5], [pick('Please select your ethnicity.', ethnicity)], { ...no, hispanic: SKIP });
+  is(undefined, [yn(based), yn('Are you at least 18 years of age?')], { ...me, over_18: undefined }); is(undefined, [yn(based)], { ...me, over_18: 'No' });
+  is('No', [yn('Are you at least 18 years of age?'), yn('Are you 18 or older?')], { ...me, over_18: 'No' });
+  // Having the right to work is not the same as having the papers at hand, and the last one is two questions.
+  is(undefined, [yn('Are you at least 21 years of age?'), yn('If you are offered employment by Adobe, can you provide documentation establishing your identity and right to work in the country where this position will be based?'),
+    yn('Are you able to work on a daily basis in the work location listed? If not, are you willing to relocate at your own expense?')]);
+  assert.ok(needsPerson(based));
 });
 test('not wanting to answer is used only where the site offers it', () => {
   const no = Object.fromEntries(Object.entries(me).map(([k, v]) => [k, ['gender', 'race', 'hispanic', 'disability', 'veteran'].includes(k) ? SKIP : v]));

@@ -20,7 +20,7 @@ const ASK = any(
   /signature|\be-?sign|\bsign (here|below)|type your (full |legal )*name|\binitials?\b|arbitrat|non-? ?(compete|disclosure|solicit)|\bnda\b|restrictive covenant|conflicts? of interest|\bwaive|code of conduct/,
   /\bopt[ -]?(in|out)\b|talent (community|pool|network)|job alerts|newsletter|text messages?|\bsms\b|whatsapp|marketing (e-?mails?|communications?|messages?|materials?)|receive.{0,30}(e-?mails?|updates?|communications?|messages?|calls)|(may|can) (we|i) (contact|keep|share|store|record)|contact me|(keep|retain|store|share) my\b/,
   // Legal age, and titles that give away gender or marriage
-  /\b(1[68]|21)\b.{0,12}(years|older|over|age)|(over|least|above) (the age of )?(1[68]|21)\b|salutation|honorific/,
+  /\b(1[68]|21)\b.{0,12}(years|older|over|age)|(over|least|above) (the age of )?(1[68]|21)\b|\blegal(ly)? (\w+ )?age\b|\bage to work\b|\bworking age\b|\bminimum age\b|salutation|honorific/,
   // The same subjects in German, French, Spanish and Portuguese
   /gehalt|\bvisum\b|arbeitserlaubnis|aufenthalts|umzug|einwillig|datenschutz|staatsangeh|salaire|r[ée]mun[ée]ration|pr[ée]tentions|autorisation de travail|permis de travail|d[ée]m[ée]nag|consentement|j.accepte|casier judiciaire|salari|remunera[cç]|permiso de trabajo|autoriza[cç]|antecedentes|consentimiento|consentimento|acepto|aceito|mudar-se|mudarse/,
 );
