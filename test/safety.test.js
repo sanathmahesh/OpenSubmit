@@ -122,3 +122,7 @@ test('the record is named after the job, not the banner on top of the site', asy
   await h.page.evaluate(() => document.body.prepend(el('<h1>CAREERS AT ACME</h1>')));
   assert.equal((await h.scan()).heading, 'Test Engineer');
 });
+test('answers about one company are not reused at another', () => {
+  for (const label of ['Have you worked here before?', 'How Did You Hear About Us?', 'Why do you want this job?', 'Have you ever been employed by Acme?']) { store.rememberAnswer({ type: 'text', label }, 'x'); assert.equal(store.savedAnswer({ type: 'text', label }), undefined, label); }
+  store.rememberAnswer({ type: 'choices', label: 'Which languages do you use?' }, ['Python']); assert.deepEqual(store.savedAnswer({ type: 'choices', label: 'Which languages do you use?' }), ['Python']);
+});
