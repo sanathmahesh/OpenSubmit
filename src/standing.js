@@ -231,7 +231,7 @@ export function standingConsent(field, saved = loadStanding()) {
   const around = `${field.section || ''} ${field.step || ''}`;
   // Too long, or cut short on the way here, means part of it was never looked at.
   if (text.length > 4000 || /\.\.\.|\u2026|https?:|www\./i.test(text)) return false;
-  if (UNUSUAL.test(text) || UNUSUAL.test(around) || OTHERS.test(around) || isPersonal({ label: text, section: field.section, step: field.step })) return false;
+  if (UNUSUAL.test(text) || UNUSUAL.test(around) || OTHERS.test(around) || isPersonal({ label: text, section: field.section })) return false; // not the page's name: Workday puts its terms on "Voluntary Disclosures"
   if (!SUBJECT.test(text)) return false; // "I agree" or "the statement above", with nothing to say what that is
   return text.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => /[\p{L}\p{N}]/u.test(x)).every(fine);
 }
