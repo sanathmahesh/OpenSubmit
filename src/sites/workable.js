@@ -25,16 +25,13 @@ export function adapt(t) {
   importer.forEach((box) => [box, ...box.querySelectorAll('input, button')].forEach((x) => note(x, { osSkip: 1 })));
   const skip = (el) => importer.some((b) => b.contains(el));
 
-  // Uploads. The input goes away once a file is in, so the box around it answers instead.
-  form.querySelectorAll('[data-ui][role="group"]').forEach((box) => {
-    const input = box.querySelector('input[type="file"]');
-    const name = fileName(box);
-    if (skip(box) || !shown(box) || (!input && !box.dataset.osUpload)) return;
-    const raw = says(box);
+  // Uploads. The name of the box is followed by the words on its button, which change once a file is in.
+  form.querySelectorAll('input[type="file"]').forEach((i) => {
+    if (skip(i)) return;
+    const raw = says(i); const zone = i.closest('[data-role="dropzone"]') || i.parentElement;
     if (!raw) return;
-    const o = { osLabel: plain(raw), osRequired: must(raw, [box, ...(input ? [input] : [])]) };
-    note(box, { osUpload: 1 });
-    if (input) { note(box, { osKind: false, osValue: false }); note(input, { ...o, osValue: name || undefined }); } else note(box, { ...o, osKind: 'file', osValue: name });
+    const name = text(zone.querySelector('[data-id="filename"]')) || fileName(zone);
+    note(i, { osLabel: plain(raw), osRequired: must(raw, [i]) || (i.dataset.osRequired && 1), osValue: name || undefined }); // it stops being required once a file is in
   });
 
   // Radios and checkboxes: the question is a separate line that only the group points to.
@@ -47,7 +44,11 @@ export function adapt(t) {
     const raw = named(g) || text(g.querySelector('legend')) || named(g.parentElement);
     if (!raw || !shown(g)) return;
     note(g, { osGroup: 1, osLabel: plain(raw), osRequired: must(raw, [g, ...boxes]) });
-    boxes.forEach((b) => { const l = says(b); if (l) note(b, { osLabel: plain(l) }); });
+    boxes.forEach((b) => {
+      // The drawn button around the real one is named "question + answer". Only the answer is wanted.
+      const drawn = b.closest('[role="radio"], [role="checkbox"]'); const l = drawn ? text(drawn) : says(b);
+      if (l) note(drawn || b, { osLabel: plain(l) });
+    });
     // The question sits outside the group, so mark the box around both: a private answer is blacked out whole.
     const q = document.getElementById(g.getAttribute('aria-labelledby'));
     let around = g; while (q && around !== form && !around.contains(q)) around = around.parentElement;
@@ -60,8 +61,14 @@ export function adapt(t) {
     const phone = c.closest('[data-ui="phone"]');
     const raw = phone ? 'Country code' : says(c);
     if (!raw || !shown(c)) return;
-    const value = c.tagName === 'INPUT' ? c.value : text(c);
+    const value = c.tagName === 'INPUT' ? c.value.trim() : text(c);
     note(c, { osKind: 'list', osLabel: plain(raw), osRequired: !phone && must(raw, [c]), osValue: /^(select|choose)\b/i.test(value) ? '' : value });
+  });
+
+  // The country in front of the phone number. Only its flag shows, so the name comes from the button's own label.
+  form.querySelectorAll('.iti__selected-country').forEach((b) => {
+    const now = (b.getAttribute('aria-label') || '').match(/selected (.+)$/i);
+    if (shown(b)) note(b, { osKind: 'list', osLabel: 'Country code', osValue: now ? now[1] : b.title });
   });
 
   form.querySelectorAll('input, textarea, select').forEach((i) => {
@@ -78,13 +85,14 @@ export function adapt(t) {
     const save = buttons.find((b) => /^(save|update)$/i.test(text(b)) && b.type === 'button');
     const editor = save?.closest('[data-ui="section-editor"], li') || (save && s);
     const cards = [...s.querySelectorAll('li')].filter((c) => shown(c));
-    const rows = editor && !cards.includes(editor) ? [...cards, editor] : cards;
+    // A new entry opens above the saved ones, but it is still the next one to fill.
+    const rows = editor ? [...cards.filter((c) => c !== editor && !c.contains(editor)), editor] : cards;
     rows.forEach((row, i) => {
       if (row !== editor) { note(row, { osKind: 'list', osLabel: 'Saved entry', osSection: `${name} ${i + 1}`, osValue: (row.innerText || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^(edit|delete|remove)$/i.test(l)).join(', ') }); return; }
       note(row, { osKind: false, osValue: false });
-      row.querySelectorAll('input, textarea, select').forEach((x) => note(x, { osSection: `${name} ${i + 1} (not saved yet)` }));
+      row.querySelectorAll('input, textarea, select, [role="checkbox"]').forEach((x) => note(x, { osSection: `${name} ${i + 1} (not saved yet)` }));
       note(save, { osSection: `${name} ${i + 1} (not saved yet)`, osSave: 1 });
     });
-    buttons.forEach((b) => { if (/^\+?\s*add( another)?$/i.test(text(b))) note(b, { osSection: name }); });
+    buttons.forEach((b) => { if (/^\+?\s*add( another)?$/i.test(text(b))) note(b, { osSection: name, osLabel: b.disabled ? undefined : 'Add' }); });
   });
 }

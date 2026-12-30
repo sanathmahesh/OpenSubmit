@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
-import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, locationOf, datePart } from './sites/index.js';
+import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, pickPlace, locationOf, datePart } from './sites/index.js';
 import { standingAnswer, standingConsent } from './standing.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { checkLink, isJobSite, neverOpen, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
@@ -366,7 +366,13 @@ export class Harness {
     }
     if (f.yesno) return fillYesNo(this, f, value);
     let picked;
-    if (f.type === 'text' || f.type === 'long_text') { await at('field').fill(String(value)); await at('field').blur(); }
+    if (f.type === 'text' || f.type === 'long_text') {
+      if (f.format && !new RegExp(`^${f.format.replace(/[MDY]/g, '\\d')}$`).test(String(value))) return { ok: false, why: `write the date as ${f.format}` };
+      await at('field').fill(String(value));
+      // Boxes that shape a date as it is typed ignore text that arrives all at once.
+      if (f.format && (await at('field').inputValue()) !== String(value)) { await at('field').click(); await at('field').fill(''); await at('field').pressSequentially(String(value), { delay: 30 }); }
+      await at('field').blur();
+    }
     else if (f.type === 'select') {
       const o = pick(value, f.options);
       if (!o) return { ok: false, why: 'not one of the options', ...closest(value, f.options) };
@@ -538,7 +544,9 @@ export class Harness {
     let s = await this.scan();
     if (stuck(s)) return this.fill({});
     const rows = async (re, count) => {
-      const secs = () => [...new Set(s.fields.map((f) => f.section).filter((x) => re.test(x)))];
+      // By number, not by place: Workable puts a new entry above the ones already saved.
+      const nth = (x) => Number(x.match(/\d+/)?.[0] || 0);
+      const secs = () => [...new Set(s.fields.map((f) => f.section).filter((x) => re.test(x)))].sort((x, y) => nth(x) - nth(y));
       const parent = s.buttons.find((b) => /^add( another)?$/i.test(b.text) && re.test(b.section))?.section;
       while (secs().length < count && parent) {
         const n = secs().length;
@@ -559,7 +567,7 @@ export class Harness {
       [/^e-?mail/i, p.email], [/^(mobile |cell )?phone( number)?$/i, p.phone], [/^(street )?address( line 1)?$/i, p.address], [/^city/i, p.city],
       [/^(state|province)\b/i, p.state], [/^country( code| ?\/ ?(region|territory))?$/i, p.country], [/^(zip|postal)/i, p.zip], [/linkedin/i, p.linkedin], [/github/i, p.github], [/^(website|portfolio|personal site)/i, p.website],
     ];
-    const jobMap = [[/title/i, 'title'], [/^(company|employer)/i, 'company'], [/^location/i, 'location'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to'], [/description/i, 'description']];
+    const jobMap = [[/title/i, 'title'], [/^(company|employer)/i, 'company'], [/^location/i, 'location'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to'], [/description|^summary$/i, 'description']];
     const eduMap = [[/school|university|institution/i, 'school'], [/^degree/i, 'degree'], [/field of study|major|discipline/i, 'field'], [/gpa|overall result/i, 'gpa'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to']];
     // A row that already holds another job or school is left alone, so two of them never get mixed.
     const taken = new Set(s.fields.filter((f) => {
@@ -575,8 +583,11 @@ export class Harness {
         const m = map.find(([re]) => re.test(f.label)); if (!m || (m[1] === 'to' && data.current)) continue;
         let v = data[m[1]]; if (f.type === 'date' && f.format === 'YYYY' && v) v = String(v).slice(-4);
         v = datePart(f.label, v);
+        if (/^MM.YYYY$/.test(f.format || '') && /^\d{4}$/.test(v || '')) continue; // the profile has only the year, and a month is never made up
         if (!/YYYY/.test(v || '')) set(f, v);
       } else if (f.type === 'file' && /resume|\bcv\b|^upload$/i.test(`${f.section} ${f.label}`) && !/cover letter|transcript/i.test(f.label)) set(f, p.resume);
+      // The phone box guesses a country by itself, and a wrong guess makes the number wrong.
+      else if (f.type === 'list' && /^country code$/i.test(f.label) && p.country && !pickPlace(f.label, p.country, [f.value])) a[f.id] = p.country;
       else if (isLocation(f.label) || (f.type === 'list' && /^city$/i.test(f.label))) set(f, locationOf(p));
       else if (!/referenc|emergency|manager|supervisor|relative|spouse|dependent/i.test(f.section)) { const m = contact.find(([re]) => re.test(f.label)); if (m) set(f, m[1]); }
     }

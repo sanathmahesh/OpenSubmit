@@ -1,9 +1,7 @@
-// The pretend form in fake-workable.js was written without seeing the real one.
-// Described by others: Import resume from a file (jobseekers.workable.com/hc/en-us/articles/360036231313),
-//   name, email, phone, resume and yes/no questions (jobbie.bot/blog/workable-job-application),
-//   Education and Experience entries with a Save that must be pressed, and Cloudflare Turnstile (airesume.guru/ats/workable).
-// From memory or guessed: every data-ui name, the markup, the tabs, the lists, the phone country picker,
-//   the cookie banner, the star before a question, uploads that replace their box, and the closed-job wording.
+// fake-workable.js was corrected against two real Workable jobs on 2026-12-30, filled with made-up details and never sent.
+// Seen there: answers drawn as "question + answer", dates that ignore pasted text, new entries that open above the old ones,
+//   an upload button that changes its words, the phone country behind a flag, and read-only lists.
+// Still guessed: the cookie banner, several-choice questions, a visible Turnstile check and the closed-job wording.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -57,10 +55,11 @@ test('a Workable application, up to the Submit button', async (t) => {
     const r = await h.autofill();
     assert.deepEqual(r.problems, []);
     const now = await values();
-    assert.equal(now['First name'], 'Asha'); assert.equal(now.Phone, '4125550100'); assert.equal(now['Country code'], 'United States +1');
+    assert.equal(now['First name'], 'Asha'); assert.equal(now.Phone, '4125550100'); assert.equal(now['Country code'], 'United States (+1)');
     assert.equal(now.Resume, 'asha-resume.pdf'); assert.equal(now['Cover letter'], undefined); assert.equal(await win('__imported'), 0);
-    assert.match(now['Education 1 / Saved entry'], /^Monash University, /); assert.match(now['Education 2 / Saved entry'], /^Example College, /);
+    assert.match(now['Education 2 / Saved entry'], /^Monash University, /); assert.match(now['Education 1 / Saved entry'], /^Example College, /); // newest on top
     assert.deepEqual((await win('__saved')).map((x) => x[1]).sort(), ['Engineer', 'Example College', 'Monash University']);
+    assert.match(now['Education 2 / Saved entry'], /02\/2019/); assert.match(now['Experience 1 / Saved entry'], /08\/2026/);
     assert.equal(now[`${JOB} / Company`], 'Globex'); // no title in the profile, and the site wants one, so this is for the person
     assert.deepEqual(r.still_needed.filter((x) => x.startsWith(JOB)), [`${JOB} / Title`]);
     assert.equal(await win('__submits'), 0);

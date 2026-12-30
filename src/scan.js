@@ -174,10 +174,10 @@ export function scanPage(arg = {}) {
   };
   // Controls a site draws itself, such as <div role="radio">. They carry their own words.
   const drawn = (el) => /^(radio|checkbox|switch)$/.test(el.getAttribute('role') || '') && el.tagName !== 'INPUT';
-  const tickLabel = (el) => (drawn(el) ? byIds(el.getAttribute('aria-labelledby'), el) || el.getAttribute('aria-label') || clean(words(el)) && words(el) || words(labelEl(el) || el.nextElementSibling) || '' : labelOf(el));
+  const tickLabel = (el) => (el.dataset.osLabel ? el.dataset.osLabel : drawn(el) ? byIds(el.getAttribute('aria-labelledby'), el) || el.getAttribute('aria-label') || clean(words(el)) && words(el) || words(labelEl(el) || el.nextElementSibling) || '' : labelOf(el));
   const ticked = (el) => (drawn(el) ? el.getAttribute('aria-checked') === 'true' : el.checked);
   // Some libraries keep a hidden real box next to the drawn one.
-  const twin = (el) => el.tagName === 'INPUT' && el.getAttribute('aria-hidden') === 'true' && [...(el.parentElement?.children || [])].some(drawn);
+  const twin = (el) => el.tagName === 'INPUT' && el.getAttribute('aria-hidden') === 'true' && ([...(el.parentElement?.children || [])].some(drawn) || Boolean(el.parentElement?.closest('[role="radio"], [role="checkbox"], [role="switch"]')));
   const groupLabel = (g) => {
     if (g.dataset.osLabel) return g.dataset.osLabel;
     const lg = g.querySelector(':scope > legend, :scope > label, legend');
@@ -335,7 +335,8 @@ export function scanPage(arg = {}) {
       if (f) f.value = chosen(el).join('; ') || (picker || el.placeholder === 'Search' ? '' : el.value);
       continue;
     }
-    const f = add(el, el.tagName === 'TEXTAREA' ? 'long_text' : 'text', labelOf(el));
+    const shape = (el.placeholder || '').trim().toUpperCase(); // a box that says MM/YYYY wants exactly that
+    const f = add(el, el.tagName === 'TEXTAREA' ? 'long_text' : 'text', labelOf(el), /^(MM|DD|YYYY)([/-](MM|DD|YYYY))+$/.test(shape) ? { format: shape } : {});
     if (f) f.value = el.value;
   }
 
