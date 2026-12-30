@@ -28,7 +28,7 @@ export function buildServer(h = new Harness()) {
   tool('submit', 'Submit the application. Only works if the user switched auto-submit on themselves and nothing looks wrong.', {}, () => h.submit());
   tool('confirm_submitted', 'After the user presses Submit themselves, record it.', {}, () => h.markSubmitted());
   tool('get_profile', 'The saved profile.', {}, () => loadProfile() || { empty: true, example: PROFILE_EXAMPLE });
-  tool('save_profile', 'Save the profile, after the user has checked it.', { profile: z.record(z.any()) }, ({ profile }) => { saveProfile(profile); return { saved: true }; });
+  tool('save_profile', 'Save the profile, after the user has checked it. Passwords and personal facts such as gender or date of birth are left out.', { profile: z.record(z.any()) }, ({ profile }) => { saveProfile(profile); return { saved: true }; });
   tool('get_log', 'Past applications, and anything in them worth a second look.', {}, () => ({ applications: listApplications().map((r) => ({ job: r.job, url: r.url, status: r.status, started: r.started })), check: checkLog() }));
   return server;
 }
