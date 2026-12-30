@@ -58,6 +58,22 @@ test('a waiting job costs no slot, blocks its twin, and comes back first once an
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'questions.json'))), {}); assert.equal(facts().length, 1);
 });
 
+test('a visa or pay answer is kept for later jobs only when the person ticks that on the page', async () => {
+  const { keepable } = await import('../src/facts.js'); const { loadStanding, saveStanding, standingAnswer } = await import('../src/standing.js');
+  const VISA = 'Will you now or in the future require sponsorship?'; const PAY = 'What are your salary expectations?';
+  assert.equal(keepable(PAY), null); // no country saved yet
+  saveStanding({ country: 'United States', gender: 'Woman' });
+  assert.equal(keepable(VISA).key, 'sponsorship'); assert.equal(keepable(PAY).key, 'salary');
+  for (const q of ['Do you currently require sponsorship?', 'Do you require sponsorship?', 'Are you authorized to work in Canada?', 'What salary do you want for this job?', 'What is your gender?', 'Do you agree to the terms?', 'Are you willing to relocate to Austin next week?']) assert.equal(keepable(q), null, q);
+  const [a, b] = ['https://a.com/9', 'https://b.com/9'].map((url) => askLater({ url, questions: [VISA, PAY] }).waiting.map((x) => x.id));
+  saveAnswers({ [a[1]]: '90000' }); assert.equal(loadStanding().salary, undefined); // through the AI: this job only
+  assert.equal(answerQuestion(a[0], 'Not sure', { keep: true }).saved, 0); assert.equal(loadStanding().sponsorship, undefined);
+  const r = answerQuestion(a[0], 'no', { keep: true }); assert.equal(r.kept, true); assert.equal(r.saved, 2); // the other waiting job too
+  assert.deepEqual(loadStanding(), { country: 'United States', sponsorship: 'No', gender: 'Woman' });
+  assert.equal(standingAnswer({ label: VISA, type: 'text' }), 'No'); assert.deepEqual(openQuestions().map((x) => x.id), [b[1]]);
+  assert.equal(facts().some((f) => f.question === VISA), false);
+});
+
 test('an answer typed on the tracker page is kept, and lets the job go on', async () => {
   const { startTracker } = await import('../src/tracker/server.js'); const t = await startTracker();
   try {
@@ -68,4 +84,16 @@ test('an answer typed on the tracker page is kept, and lets the job go on', asyn
     assert.equal((await call('/api/answer', { id: list.questions[0].id, value: 'Yes' }, key)).saved, true);
     assert.deepEqual((await call('/api/list', null, key)).questions, []); assert.equal(facts()[0].answer, 'Yes');
   } finally { t.stop(); }
+});
+
+test('the tick on the tracker page works in Chrome, and is off to begin with', async () => {
+  const { chromium } = await import('playwright-core'); const { startTracker } = await import('../src/tracker/server.js'); const { loadStanding, saveStanding } = await import('../src/standing.js');
+  saveStanding({ country: 'United States' }); const t = await startTracker(); const b = await chromium.launch({ ...(process.env.OPENSUBMIT_CHROME ? { executablePath: process.env.OPENSUBMIT_CHROME } : { channel: 'chrome' }), headless: true });
+  try {
+    askLater({ url: 'https://a.com/1', title: 'Nurse', questions: [RN, 'Will you now or in the future require sponsorship?'] });
+    const p = await b.newPage(); await p.goto(t.link());
+    const tick = p.getByLabel('Use this for later jobs in United States too'); await tick.waitFor(); assert.equal(await tick.count(), 1); assert.equal(await tick.isChecked(), false);
+    const form = p.locator('form', { has: tick }); await form.locator('input[name=value]').fill('yes'); await tick.check(); await form.getByRole('button').click();
+    await tick.waitFor({ state: 'detached' }); assert.equal(loadStanding().sponsorship, 'Yes'); assert.equal(openQuestions().length, 1);
+  } finally { await b.close(); t.stop(); }
 });

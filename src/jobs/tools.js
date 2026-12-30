@@ -45,7 +45,7 @@ export function addJobTools(tool, h) {
       return { ...r, in_batch: Boolean(putAside(h.url)), message: 'Saved. Go on with the next job. Ask the user everything in one message at the end, then call save_answers.' };
     });
   tool('save_answers', 'Save what the user answered to the questions from ask_later, by id. Facts about them are kept and never asked again. Only send what the user said in their own words. Returns the jobs that can go on. Leave answers out to see the open questions.',
-    { answers: z.record(z.string(), z.string()).optional() }, ({ answers }) => (answers ? { ...saveAnswers(answers), next: 'Go on with these: call next_job for jobs from a batch, or open_job with the url for others.' } : { questions_waiting: openQuestions(), known: facts() }));
+    { answers: z.record(z.string(), z.string()).optional() }, ({ answers }) => (answers ? { ...saveAnswers(answers), next: 'Go on with these: call next_job for jobs from a batch, or open_job with the url for others. Visa and pay answers given here count for that one job. To use one for later jobs, the user can type it on the tracker page and tick the box, or run "opensubmit answers".' } : { questions_waiting: openQuestions(), known: facts() }));
   tool('finish_job', 'Say how a job from next_job ended. "submitted" only counts if the application log agrees. "again" puts it back on the list. Leave out the id to see today\'s batch.',
     { id: z.string().optional(), result: z.enum(['submitted', 'ready', 'skipped', 'closed', 'needs_user', 'again']).optional(), note: z.string().optional().describe('why it was skipped, or what the user must answer') },
     ({ id, result, note }) => (id && result ? finishJob({ id, result, note }) : batchReport()));

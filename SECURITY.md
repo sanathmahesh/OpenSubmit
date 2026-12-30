@@ -16,7 +16,7 @@ Everything is in the `.opensubmit` folder in the person's home folder. It is not
 
 - `profile.json`, `answers.json` and `config.json`: contact details, work history, ordinary answers and settings
 - `standing.json`: the visa, salary, gender, race, disability and veteran answers the person chose to save, readable only by their own account
-- `jobs/facts.json` and `jobs/questions.json`: facts the person gave when asked, and questions still open. A visa or pay answer given this way stays there until that job is finished, and the AI sees it. Personal questions are never put there
+- `jobs/facts.json` and `jobs/questions.json`: facts the person gave when asked, and questions still open. A visa or pay answer given this way stays there until that job is finished, and the AI sees it. It goes into `standing.json` only when the person types it on the tracker page and ticks the box for later jobs, never through the AI. Personal questions are never put there
 - `jobs/learned.json`: which steps worked on each site, as hashes of button and question names. A name could be guessed from its hash, but there are no answers in it
 - `applications/`: questions, answers and pictures of each application. Answers about gender, race, disability and veteran status are left out
 - `jobs/`: jobs found, plus the status and notes of each application

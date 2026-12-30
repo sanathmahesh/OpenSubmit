@@ -42,7 +42,10 @@ export async function startTracker() {
     }
     if (!keys.has(req.headers['x-opensubmit-key'])) return no(401, 'This page is no longer connected.');
     const q = u.searchParams; const at = `${req.method} ${u.pathname}`;
-    if (at === 'GET /api/list') return send(200, { applications: list(), questions: questions(), runs: runs(), statuses: STATUSES, can_answer: !!(await facts())?.answerQuestion });
+    if (at === 'GET /api/list') {
+      const f = await facts();
+      return send(200, { applications: list(), questions: questions().map((x) => ({ ...x, keep_for: (x.once && f?.keepable?.(x.question)?.country) || '' })), runs: runs(), statuses: STATUSES, can_answer: !!f?.answerQuestion });
+    }
     if (at === 'GET /api/application') { const d = details(q.get('id')); return d ? send(200, d) : no(404, 'Not found'); }
     if (at === 'GET /api/file') {
       const f = fileOf(q.get('id'), q.get('name')); if (!f) return no(404, 'Not found');
@@ -51,9 +54,9 @@ export async function startTracker() {
     if (at === 'POST /api/status') { const b = await body(req); const r = setStatus(String(b.id), { status: b.status, note: b.note }); return send(r.saved ? 200 : 400, r); }
     if (at === 'POST /api/add') { const { url, title, company, status, on } = await body(req); const r = addApplication({ url, title, company, status, on }); return send(r.saved ? 200 : 400, r); }
     if (at === 'POST /api/answer') {
-      const { id, value } = await body(req); const text = String(value ?? '').trim();
+      const { id, value, keep } = await body(req); const text = String(value ?? '').trim();
       if (!text || !questions().some((x) => x.id === id)) return no(400, text ? 'That question is no longer open.' : 'Type an answer first.');
-      const r = await (await facts())?.answerQuestion(id, text); return r?.saved ? send(200, { saved: true }) : no(400, r?.message || 'The answer was not saved. Tell it to your AI instead.');
+      const r = await (await facts())?.answerQuestion(id, text, { keep: keep === true }); return r?.saved ? send(200, { saved: true }) : no(400, r?.message || 'The answer was not saved. Tell it to your AI instead.');
     }
     return no(404, 'Not found');
   };

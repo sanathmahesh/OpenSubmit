@@ -84,7 +84,7 @@ function load(now = Date.now()) {
 export const list = (now) => load(now).map((x) => x.v).sort((a, b) => (b.since || 0) - (a.since || 0));
 // Written by the ask-and-remember part and by scheduled runs. Either file may not exist yet.
 export const questions = () => Object.entries(read('questions.json', {})).filter(([, q]) => q && !q.answered_at && q.question)
-  .map(([id, q]) => ({ id, question: String(q.question), why: q.why ? String(q.why) : '', options: (q.options || []).map(String), jobs: (q.jobs || []).map((j) => [j.title, j.company].filter(Boolean).join(', ')) }));
+  .map(([id, q]) => ({ id, question: String(q.question), once: !!q.once, why: q.why ? String(q.why) : '', options: (q.options || []).map(String), jobs: (q.jobs || []).map((j) => [j.title, j.company].filter(Boolean).join(', ')) }));
 export const runs = () => { const r = read('runs.json', []); return (Array.isArray(r) ? r : []).slice(-10).reverse().map((x) => ({ started: time(x.started), ended: time(x.ended), state: String(x.state || ''), found: Number(x.found) || 0, sent: (x.sent || []).length, waiting: (x.waiting || []).length, message: String(x.message || '') })); };
 
 const PICTURES = ['before-submit.png', 'after-submit.png'];

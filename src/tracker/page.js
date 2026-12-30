@@ -44,7 +44,8 @@ function draw() {
 }
 function answerForm(q) {
   const box = el(q.options.length ? 'select' : 'input', { required: true, name: 'value' }, q.options.map((o) => el('option', { value: o, textContent: o }))); box.setAttribute('aria-label', q.question); box.oninput = () => { typing = true; };
-  return el('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); attempt(async () => { await call('/api/answer', { id: q.id, value: box.value }); typing = false; await refresh(true); })(); } }, box, el('button', { textContent: 'Save answer' }));
+  const keep = el('input', { type: 'checkbox', oninput: () => { typing = true; } });
+  return el('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); attempt(async () => { await call('/api/answer', { id: q.id, value: box.value, keep: keep.checked }); typing = false; await refresh(true); })(); } }, box, q.keep_for ? el('label', {}, keep, ` Use this for later jobs in ${q.keep_for} too`) : '', el('button', { textContent: 'Save answer' }));
 }
 const name = (a) => [a.title, a.company].filter(Boolean).join(', ');
 
