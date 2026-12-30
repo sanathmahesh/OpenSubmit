@@ -6,7 +6,7 @@ import * as ashby from './ashby.js';
 import * as smartrecruiters from './smartrecruiters.js';
 
 // To add a site: write src/sites/<site>.js with an adapt() function, and add it here.
-const SITES = [greenhouse, lever, ashby, smartrecruiters];
+const SITES = [greenhouse, lever, ashby, smartrecruiters, workable];
 
 // shared() runs INSIDE the page, so it must stay self-contained.
 // The notes it leaves (data-os-*) are read by scanPage. Nothing a person can see changes.
