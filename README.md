@@ -154,7 +154,7 @@ To remove it, run `claude mcp remove --scope user opensubmit` or `codex mcp remo
 | Claude Code or Codex doing a whole application with their usual models | Not yet |
 | Sending a real application | Not yet |
 | Installing on Windows, and filling the practice form there | Yes, by automatic tests. Nobody has used it on their own Windows computer yet |
-| Mac | Automatic tests are still waiting to run |
+| Installing on a Mac, and filling the practice form there | Yes, by automatic tests. Nobody has told us how it went on their own Mac yet |
 
 ## Help out
 
