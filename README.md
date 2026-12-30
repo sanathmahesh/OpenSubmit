@@ -71,6 +71,17 @@ Any app that supports MCP can use it. Setup prints the lines to add to the app's
 
 `~/.opensubmit/opensubmit fill "https://the-job-link"` fills in the basics from your profile and leaves the rest to you.
 
+## Let it find the jobs
+
+Tell your AI: "Find jobs for me and apply to the best ones." It asks what you want, then looks through about 65,000 employer job boards (Greenhouse, Lever, Ashby, Workday and 27 other systems) and 22 open job feeds. In a terminal, use `search`, `find`, `jobs` and `batch`.
+
+- The first full search takes hours. It carries on where it stopped, and reads each board at most once a day.
+- Every job gets a score from 0 to 100. Batches take jobs at 70 or above, 10 a day at most. Change both with `search --match_threshold 80 --daily_cap 5`.
+- It always lists the sources that failed or that it can't read, so you know what's missing.
+- LinkedIn limits accounts that use tools like this, so OpenSubmit never opens it. Turn on LinkedIn job alerts and paste the emails, or save one and run `add <file>`. If the employer has its own board, OpenSubmit applies there.
+
+The job readers and the employer list come from [career-ops](https://github.com/career-ops-hq/career-ops) (MIT and CC BY 4.0). Details are in `src/vendor/career-ops/README.md`.
+
 ## What it won't do
 
 - **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
