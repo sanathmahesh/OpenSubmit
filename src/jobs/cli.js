@@ -2,16 +2,11 @@
 import fs from 'node:fs';
 import { loadSearch, saveSearch, SEARCH_EXAMPLE } from './search.js';
 import { addFromText, startSearch, stopSearch } from './find.js';
-import { batchReport } from './batch.js';
+import { batchReport, finishJob, nextJob } from './batch.js';
+import { jobKey, listApplications } from '../store.js';
 import { listJobs } from './tools.js';
 
-export const JOBS_HELP = `opensubmit search             show or change what you're looking for: --titles "Data Analyst, BI Analyst" --places "Boston, MA; New York" --daily_cap 5
-opensubmit find               look through every job board (--minutes 20 to stop early; it carries on next time)
-opensubmit jobs               the best matches so far (--limit 50)
-opensubmit add <file>         add jobs from a saved LinkedIn alert email or a list of links
-opensubmit batch              what was applied to today, and what is waiting for you`;
-
-export async function jobsCli(cmd, args, say) {
+export async function jobsCli(cmd, args, say, ask) {
   const opt = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1]; };
   if (cmd === 'search') {
     const next = {};
@@ -34,5 +29,21 @@ export async function jobsCli(cmd, args, say) {
     return say(`${l.total} jobs fit. Batches take those at ${l.match_threshold} or above.`);
   }
   if (cmd === 'add') return say(await addFromText(fs.readFileSync(args[0], 'utf8')));
-  if (cmd === 'batch') return say(batchReport());
+  if (cmd === 'batch') return args[0] === 'run' ? runLocally(opt, say, ask) : say(batchReport());
+}
+
+// The same batch, with a model on this computer. Submit still only happens inside applyLocally, behind the auto-submit switch.
+async function runLocally(opt, say, ask) {
+  const { applyLocally } = await import('../local.js');
+  for (;;) {
+    const n = await nextJob();
+    if (!['apply', 'unfinished'].includes(n.state)) return say(n.message);
+    say(`\n${n.job.title}, ${n.job.company}${n.job.score ? ` (match ${n.job.score}: ${n.job.why.join('; ')})` : ''}\n${n.job.url}`);
+    const a = (await ask('Press Enter to apply, or type skip or stop: ')).trim().toLowerCase();
+    if (a === 'stop') { finishJob({ id: n.job.id, result: 'again' }); return; }
+    if (a === 'skip') { finishJob({ id: n.job.id, result: 'skipped' }); continue; }
+    await applyLocally(n.job.url, { say, ask, model: opt('model'), url: opt('url') });
+    const log = listApplications().find((r) => r.key === jobKey(n.job.url));
+    finishJob({ id: n.job.id, result: !log ? 'closed' : log.status === 'ready' ? 'ready' : 'needs_user' });
+  }
 }

@@ -19,7 +19,15 @@ opensubmit apply <job link>   apply with a model on this computer (Ollama, LM St
 opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
 opensubmit log                what you applied to, and what looks off
-opensubmit auto-submit on     let it press Submit when everything checks out`;
+opensubmit auto-submit on     let it press Submit when everything checks out
+
+Finding jobs:
+opensubmit search             show or change what you're looking for
+opensubmit find               look through every job board (--minutes 20 to stop early)
+opensubmit jobs               the best matches so far (--limit 50)
+opensubmit add <file>         add jobs from a saved LinkedIn alert email or a list of links
+opensubmit batch              what was applied to, and what is waiting for you
+opensubmit batch run          apply to the best matches with a model on this computer`;
 
 const run = async () => {
   if (cmd === 'mcp') { await useChrome(); return (await import('./server.js')).serve(); }
@@ -67,6 +75,13 @@ const run = async () => {
     await useChrome();
     const { applyLocally } = await import('./local.js');
     return person((ask) => applyLocally(arg, { say, ask, model: option('model'), url: option('url') }));
+  }
+  if (['search', 'find', 'jobs', 'add', 'batch'].includes(cmd)) {
+    const { jobsCli } = await import('./jobs/cli.js');
+    if (cmd !== 'batch' || args[0] !== 'run') return jobsCli(cmd, args, say);
+    if (!process.stdin.isTTY) throw new Error('"batch run" asks you questions, so run it yourself in a terminal.');
+    await useChrome();
+    return person((ask) => jobsCli(cmd, args, say, ask));
   }
   say(HELP);
 };

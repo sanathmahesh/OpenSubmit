@@ -34,7 +34,7 @@ export async function nextJob({ now = Date.now(), opener } = {}) {
   const search = need(); const st = batchStatus({ now, search });
   const open = st.queue.find((q) => q.state === 'taken');
   if (open) return { state: 'unfinished', job: { id: open.id, title: open.title, company: open.company, url: open.url }, message: 'This one was started and never finished. Open it with open_job, or close it with finish_job.' };
-  if (!st.left) return { state: 'done_for_today', used: st.used, message: `The daily cap of ${search.daily_cap} is reached. Stop here. Only the user can raise it.` };
+  if (!st.left) return { state: 'done_for_today', used: st.used, message: `The daily cap of ${search.daily_cap} is reached. Stop here. Raise it only if the user asks.` };
   // Read the page before spending a slot on it: many lists leave the description out, and it can change the score.
   for (let tries = 0; tries < 25; tries++) {
     const job = picks(search, st, now)[0];
