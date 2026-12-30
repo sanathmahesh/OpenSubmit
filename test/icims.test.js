@@ -65,6 +65,7 @@ test('visa, salary, consent and gender go to the person', async () => {
   const q = byId(v);
   const ask = ['Will you now or in the future require visa sponsorship?', 'What are your salary expectations?', 'I consent to the processing of my data', 'Gender'];
   for (const id of ask) assert.ok(q[id]?.ask_user, id);
+  assert.equal(q['How did you hear about us?'].value, undefined); // "— Make a Selection —" is not an answer
   assert.deepEqual((await h.fill({ [ask[0]]: 'No' })).ask_user, [ask[0]]);
   const r = await h.fill({ [ask[0]]: 'No', 'Which tools have you used?': ['Git'], 'How did you hear about us?': 'Job board' }, { confirmed: [ask[0]] });
   assert.deepEqual(r.problems, []);
