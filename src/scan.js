@@ -107,6 +107,7 @@ export function scanPage(arg = {}) {
     if (type === 'file') {
       add(el, 'file', clean(labelOf(el)).replace(/^(drop files here|select files?)$/i, '') || sectionOf(el) || 'Upload');
       const f = fields.at(-1);
+      if (f && /[*✱]\s*$/.test(labelOf(el).trim())) f.required = true;
       const zone = el.closest('[role="group"]') || el.parentElement;
       if (f) f.value = el.dataset.osValue || (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
       continue;

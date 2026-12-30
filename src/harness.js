@@ -353,7 +353,7 @@ export class Harness {
         let v = data[m[1]]; if (f.type === 'date' && f.format === 'YYYY' && v) v = String(v).slice(-4);
         v = datePart(f.label, v);
         if (!/YYYY/.test(v || '')) set(f, v);
-      } else if (f.type === 'file' && /resume|\bcv\b|^upload$/i.test(f.label)) set(f, p.resume);
+      } else if (f.type === 'file' && /resume|\bcv\b|^upload$/i.test(`${f.section} ${f.label}`) && !/cover letter|transcript/i.test(f.label)) set(f, p.resume);
       else if (isLocation(f.label)) set(f, locationOf(p));
       else if (!/referenc|emergency|manager|supervisor|relative|spouse|dependent/i.test(f.section)) { const m = contact.find(([re]) => re.test(f.label)); if (m) set(f, m[1]); }
     }
