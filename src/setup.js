@@ -92,6 +92,28 @@ export async function chromeOpens(executablePath) {
   return v;
 }
 
+// Visa, salary and personal questions: asked once, by code, in a terminal only the person can type in.
+export async function askStanding(say, ask) {
+  if (!fs.existsSync(new URL('./standing.js', import.meta.url))) return false;
+  const { QUESTIONS, loadStanding, saveStanding } = await import('./standing.js');
+  const saved = { ...loadStanding() };
+  say('\nMost applications ask these. Answer once and OpenSubmit reuses your answers. They stay on this computer.\nPress Enter to skip one, and OpenSubmit will stop and ask you whenever a form needs it.');
+  for (const q of QUESTIONS) {
+    say(`\n${q.ask}`);
+    (q.options || []).forEach((o, i) => say(`  ${i + 1}. ${o}`));
+    for (;;) {
+      const t = (await ask(saved[q.key] ? `Your answer (Enter keeps "${saved[q.key]}", "clear" removes it): ` : 'Your answer: ')).trim();
+      if (!t) break;
+      if (/^clear$/i.test(t)) { delete saved[q.key]; break; }
+      const pick = q.options && (q.options[Number(t) - 1] || q.options.find((o) => o.toLowerCase() === t.toLowerCase()));
+      if (q.options && !pick) { say(`Type a number from 1 to ${q.options.length}, or press Enter to skip.`); continue; }
+      saved[q.key] = pick || t; break;
+    }
+  }
+  saveStanding(saved);
+  return true;
+}
+
 export async function setup(say, ask) {
   say('Setting up OpenSubmit.\n');
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 });
@@ -121,6 +143,8 @@ export async function setup(say, ask) {
       try { resume = (await readResume(a)).path; saveConfig({ resume }); say(`✓ Read ${path.basename(resume)}`); break; } catch (e) { say(e.message); }
     }
   }
+
+  if (ask) await askStanding(say, ask);
 
   say(`\n${ready ? 'Ready.' : 'Almost ready. Fix the ✗ lines above.'} What to do next:`);
   if (works) {
