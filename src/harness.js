@@ -4,6 +4,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
 import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, locationOf, datePart } from './sites/index.js';
+import { standingAnswer } from './standing.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { isSecret, home, loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
 
@@ -11,9 +12,13 @@ import { isSecret, home, loadProfile, loadConfig, savedAnswer, rememberAnswer, A
 const key = (s) => (norm(s) ? `${norm(s)}|${String(s).replace(/[^<>\u2264\u2265]/g, '')}` : squash(s));
 const same = (a, b) => key(a) === key(b);
 const words = (s) => new Set(norm(s).split(' ').filter(Boolean));
-const closest = (want, options, n = 12) => {
+// What to show the AI when nothing matches. A short list goes back whole. From a long one it gets only the near ones, and is told so.
+const closest = (want, all) => {
+  const options = all.filter((x) => !/^select one$/i.test(x));
+  if (options.length <= 20) return { options };
   const w = words(want);
-  return [...options].map((o) => ({ o, s: [...words(o)].filter((x) => w.has(x)).length })).sort((a, b) => b.s - a.s).filter((x, i) => x.s > 0 || i < 5).slice(0, n).map((x) => x.o);
+  const near = options.map((o) => ({ o, s: [...words(o)].filter((x) => w.has(x)).length })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 12).map((x) => x.o);
+  return { options: near, note: near.length ? `the closest of the ${options.length} choices shown` : `none of the ${options.length} choices shown is close` };
 };
 // One clear match or nothing. Never "close enough".
 const pick = (want, options) => {
@@ -195,7 +200,7 @@ export class Harness {
       login: 'This company wants an account. Ask the user to sign in or create it themselves in the open Chrome window, then call get_questions again. If the form does not show up after that, call open_job again with the same link. Never ask for their password or a code.',
       captcha: 'There is a CAPTCHA. Ask the user to do it in the open Chrome window, then call get_questions again.',
       job: 'Only an Apply button is left. Ask the user to look at the Chrome window and press it themselves.',
-      review: 'Last page. Everything filled is listed. Ask the user to check it in the Chrome window.',
+      review: 'Last page. The site shows everything that was filled in. Ask the user to check it in the Chrome window.',
       submitted: 'The application went through.',
       unknown: 'No form found yet. Ask the user to look at the Chrome window.',
     };
@@ -233,7 +238,7 @@ export class Harness {
     await box.setChecked(on, { force: true, timeout: 3000 }).catch(() => {});
     if ((await box.isChecked()) !== on) await box.evaluate((el) => el.click());
   }
-  async fillOne(id, value, said) {
+  async fillOne(id, value, said, saved) {
     const at = (m) => this.at(m);
     await this.closeLists();
     const s = await this.scan({ mark: id });
@@ -242,10 +247,13 @@ export class Harness {
     if (stuck(s)) return { ok: false, why: `the page needs the user (${s.kind})` };
     if (needsPerson(f) && !said) return { ask: true }; // looked at again, because pages change while they are filled
     f.said = said;
+    // Only an opened list shows how this site words the saved answer ("Man" may be "Male"). No clear match means the person answers.
+    const own = (options) => { if (!saved) return true; const v = standingAnswer({ ...f, options }); if (v !== undefined) value = v; return v !== undefined; };
+    if (saved && f.options?.length && !own(f.options)) return { ask: true };
 
     if (f.type === 'list') {
       let ask = false;
-      const r = await fillList(this, f, value, (want, options) => { ask ||= this.mustAsk(f, options); return ask ? null : pick(want, options); });
+      const r = await fillList(this, f, value, (want, options) => { if (!options.length) return null; ask = this.mustAsk(f, options) || !own(options); return ask ? null : pick(saved ? value : want, options); });
       return ask ? { ask: true } : r;
     }
     if (f.yesno) return fillYesNo(this, f, value);
@@ -253,7 +261,7 @@ export class Harness {
     if (f.type === 'text' || f.type === 'long_text') { await at('field').fill(String(value)); await at('field').blur(); }
     else if (f.type === 'select') {
       const o = pick(value, f.options);
-      if (!o) return { ok: false, why: 'not one of the options', options: closest(value, f.options) };
+      if (!o) return { ok: false, why: 'not one of the options', ...closest(value, f.options) };
       await at('field').selectOption({ index: await at('field').evaluate((el, t) => [...el.options].findIndex((x) => x.text.replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim() === t), o) });
       picked = o;
     } else if (f.type === 'file') {
@@ -279,18 +287,18 @@ export class Harness {
     } else if (f.type === 'dropdown') {
       await at('field').click();
       const options = await this.waitOptions();
-      if (this.mustAsk(f, options)) { await this.closeLists(); return { ask: true }; }
+      if (this.mustAsk(f, options) || !own(options)) { await this.closeLists(); return { ask: true }; }
       const o = pick(value, options);
-      if (!o) { await this.closeLists(); return { ok: false, why: 'not one of the options', options: closest(value, options.filter((x) => !/^select one$/i.test(x)), 20) }; }
+      if (!o) { await this.closeLists(); return { ok: false, why: 'not one of the options', ...closest(value, options) }; }
       await this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first().click();
       picked = o;
-    } else if (f.type === 'search') return this.fillSearch(f, value, at);
+    } else if (f.type === 'search') return this.fillSearch(f, value, at, own, () => value);
     return { ok: true, picked };
   }
 
   // Search boxes are where Workday goes wrong: they pick things by themselves and stay open.
   // A list of answers (such as skills) goes in one at a time. The ones with no exact match are left out and reported.
-  async fillSearch(f, value, at) {
+  async fillSearch(f, value, at, own = () => true, current = () => value) {
     const now = async () => ((await this.read(f.id))?.value || '').split('; ').filter(Boolean);
     const undo = async (keep) => {
       for (let i = 0; i < 30 && (await now()).length > keep; i++) {
@@ -305,7 +313,8 @@ export class Harness {
     await this.openSearch(at); await this.page.waitForTimeout(150);
     const first = await this.page.evaluate(openOptions);
     await this.closeLists();
-    if (this.mustAsk(f, first)) return { ask: true };
+    if (this.mustAsk(f, first) || !own(first)) return { ask: true };
+    value = current();
     await undo(0);
     const picked = []; const missed = [];
     for (const v of Array.isArray(value) ? value : [value]) {
@@ -347,7 +356,7 @@ export class Harness {
       if (!o) {
         await this.scan({ mark: f.id }); await at('field').fill('', { force: true }); await this.closeLists();
         if ((await now()).length > had) await undo(had);
-        return { ok: false, why: 'not on this site\'s list', options: closest(steps[i], options), ...(steps.length === 1 ? { tip: 'If the right choice is inside a group, write it as "Group > Choice". If nothing fits, leave it blank.' } : {}) };
+        return { ok: false, why: 'not on this site\'s list', ...closest(steps[i], options), ...(steps.length === 1 && options.length <= 15 ? { tip: 'If these are groups and the right choice is inside one, write it as "Group > Choice". If nothing fits, leave it blank.' } : {}) };
       }
       await this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first().click();
       await this.page.waitForTimeout(400);
@@ -365,7 +374,7 @@ export class Harness {
     const redo = await this.fillAndCheck(Object.fromEntries(again.map((x) => [x.id, this.wanted[x.id].value])), { ...opts, by: undefined, retry: true });
     return { ...redo, filled: [...new Set([...out.filled, ...redo.filled.filter((i) => i in answers)])], ask_user: [...new Set([...out.ask_user, ...redo.ask_user])], problems: [...out.problems.filter((x) => x.wanted === undefined), ...redo.problems] };
   }
-  async fillAndCheck(answers, { by = 'your AI', confirmed = [], retry = false } = {}) {
+  async fillAndCheck(answers, { by = 'your AI', confirmed = [], standing = [], retry = false } = {}) {
     await this.browser();
     const s = await this.scan();
     const out = { filled: [], ask_user: [], problems: [] };
@@ -380,14 +389,15 @@ export class Harness {
           if (!f.value && !f.required && this.trouble[id]) { delete this.trouble[id]; delete this.wanted[id]; this.log?.event('left blank on purpose', id); }
           continue;
         }
-        const said = confirmed.includes(id) || (retry && this.confirmed.has(id));
+        const saved = standing.includes(id); // the person answered this one once, during setup
+        const said = saved || confirmed.includes(id) || (retry && this.confirmed.has(id));
         if (needsPerson(f) && !said) { out.ask_user.push(id); continue; }
         let r;
-        try { r = await this.fillOne(id, value, said); } catch (e) { r = { ok: false, why: e.message.split('\n')[0] }; }
+        try { r = await this.fillOne(id, value, said, saved); } catch (e) { r = { ok: false, why: e.message.split('\n')[0] }; }
         if (r.ask) { delete this.wanted[id]; out.ask_user.push(id); continue; }
         if (!r.ok) { this.trouble[id] = r.why; out.problems.push({ id, ...r, ok: undefined, ...(f.required ? {} : { optional: 'if nothing fits, answer it with "" to leave it blank' }) }); continue; }
         if (r.left_out) out.problems.push({ id, why: 'some answers have no exact match on this site\'s list, so they were left out', left_out: r.left_out });
-        this.wanted[id] = { value, type: f.type, picked: r.picked }; if (!retry) this.who[id] = confirmed.includes(id) ? 'you' : by;
+        this.wanted[id] = { value, type: f.type, picked: r.picked }; if (!retry) this.who[id] = saved ? 'you, saved during setup' : confirmed.includes(id) ? 'you' : by;
         if (confirmed.includes(id)) this.confirmed.add(id);
       }
       await this.closeLists();
@@ -456,7 +466,13 @@ export class Harness {
       else if (isLocation(f.label)) set(f, locationOf(p));
       else if (!/referenc|emergency|manager|supervisor|relative|spouse|dependent/i.test(f.section)) { const m = contact.find(([re]) => re.test(f.label)); if (m) set(f, m[1]); }
     }
-    return this.fill(a, { by: 'your profile' });
+    const standing = [];
+    for (const f of s.fields) {
+      if (f.value || a[f.id] || !needsPerson(f)) continue;
+      const v = standingAnswer(f);
+      if (v !== undefined) { a[f.id] = v; standing.push(f.id); }
+    }
+    return this.fill(a, { by: 'your profile', standing });
   }
 
   async next() {
