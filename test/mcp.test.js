@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { start } from './fake-workday.js';
+
+test('an AI can drive it the way Claude Code or Codex would', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opensubmit-'));
+  const site = await start();
+  const client = new Client({ name: 'test', version: '1' });
+  const cli = path.join(import.meta.dirname, '../src/cli.js');
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp'], env: { ...process.env, OPENSUBMIT_HOME: dir, OPENSUBMIT_HEADLESS: '1' } }));
+  const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
+  try {
+    assert.equal((await client.listTools()).tools.length, 10);
+    assert.ok((await call('get_profile')).empty);
+    await call('save_profile', { profile: { first_name: 'Asha', last_name: 'Rao', email: 'a@example.com', phone: '4125550100' } });
+    const v = await call('open_job', { url: `${site.url}/open/9` });
+    assert.equal(v.state, 'form');
+    const auto = await call('autofill');
+    assert.ok(auto.filled.includes('Email'));
+    const r = await call('fill_answers', { answers: { 'How Did You Hear About Us?': 'Job Board > LinkedIn', 'Have you worked here before?': 'No' } });
+    assert.deepEqual(r.still_needed, []);
+    assert.equal((await call('next_page')).page, 'My Experience');
+    assert.equal((await call('submit')).state, 'not_submitted');
+    assert.equal((await call('get_log')).applications.length, 1);
+  } finally { await client.close(); site.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

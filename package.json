@@ -1,0 +1,16 @@
+{
+  "name": "opensubmit",
+  "version": "0.1.0",
+  "description": "Bring your own AI. It applies to jobs for you. Runs on your computer.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "opensubmit": "src/cli.js" },
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "files": ["src", "README.md", "LICENSE"],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "playwright-core": "^1.63.0",
+    "zod": "^3.25.0"
+  }
+}

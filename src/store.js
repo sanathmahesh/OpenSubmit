@@ -1,0 +1,89 @@
+// Everything the user owns lives in one folder on their own computer.
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { isPersonal, needsPerson, norm } from './rules.js';
+
+export const home = () => process.env.OPENSUBMIT_HOME || path.join(os.homedir(), '.opensubmit');
+const file = (n) => path.join(home(), n);
+const readJson = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return d; throw new Error(`Could not read ${file(n)}: ${e.message}`); } };
+const writeJson = (p, v) => { fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 }); fs.writeFileSync(p, JSON.stringify(v, null, 2), { mode: 0o600 }); };
+
+export const PROFILE_EXAMPLE = {
+  first_name: '', last_name: '', email: '', phone: '',
+  address: '', city: '', state: '', zip: '', country: 'United States of America',
+  linkedin: '', github: '', website: '',
+  resume: '/full/path/to/resume.pdf',
+  work: [{ title: '', company: '', location: '', from: 'MM/YYYY', to: 'MM/YYYY', current: false, description: '' }],
+  education: [{ school: '', degree: '', field: '', gpa: '', from: 'YYYY', to: 'YYYY' }],
+};
+export const loadProfile = () => readJson('profile.json', null);
+export const saveProfile = (p) => writeJson(file('profile.json'), p);
+
+export const loadConfig = () => ({ auto_submit: false, ...readJson('config.json', {}) });
+export const saveConfig = (c) => writeJson(file('config.json'), { ...loadConfig(), ...c });
+
+// Remembers answers to ordinary questions so nobody is asked twice.
+// Sensitive questions are never remembered.
+export const savedAnswer = (label) => (needsPerson(label) ? undefined : readJson('answers.json', {})[norm(label)]);
+export const rememberAnswer = (label, value) => {
+  if (needsPerson(label) || value === '' || value == null) return;
+  const a = readJson('answers.json', {});
+  a[norm(label)] = value;
+  writeJson(file('answers.json'), a);
+};
+
+// One folder per application: exactly what was asked, what was answered and who answered it.
+const slug = (s) => norm(s).replace(/ /g, '-').slice(0, 60) || 'job';
+export const jobKey = (url) => { const u = new URL(url); return u.host + u.pathname.replace(/\/apply(\/.*)?$/i, '').replace(/\/$/, ''); };
+
+export class AppLog {
+  constructor(url, title) {
+    const stamp = new Date().toISOString().slice(0, 10);
+    this.dir = path.join(home(), 'applications', `${stamp}-${slug(new URL(url).host.split('.')[0])}-${slug(title)}-${crypto.createHash('sha1').update(jobKey(url)).digest('hex').slice(0, 6)}`);
+    this.rec = readJsonAt(path.join(this.dir, 'application.json')) || {
+      job: title, url, key: jobKey(url), started: new Date().toISOString(), status: 'started', pages: {}, events: [],
+    };
+    this.save();
+  }
+  save() { writeJson(path.join(this.dir, 'application.json'), this.rec); }
+  event(what, detail) { this.rec.events.push({ at: new Date().toISOString(), what, ...(detail ? { detail } : {}) }); this.save(); }
+  page(step, fields, who) {
+    this.rec.pages[step || 'form'] = fields.map((f) => ({
+      question: f.id,
+      answer: isPersonal(f.label) && f.value ? '[answered, not saved]' : f.value,
+      answered_by: f.value ? who[f.id] || 'you, or already on the page' : 'left blank',
+      ...(f.required ? { required: true } : {}),
+    }));
+    this.save();
+  }
+  status(s) { this.rec.status = s; this.rec[`${s}_at`] = new Date().toISOString(); this.save(); }
+}
+const readJsonAt = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
+
+export const listApplications = () => {
+  const d = path.join(home(), 'applications');
+  if (!fs.existsSync(d)) return [];
+  return fs.readdirSync(d).sort().reverse().map((n) => ({ dir: path.join(d, n), ...readJsonAt(path.join(d, n, 'application.json')) })).filter((r) => r.key);
+};
+export const alreadySubmitted = (url) => listApplications().find((r) => r.key === jobKey(url) && r.status === 'submitted');
+
+// Looks for things worth a second look across every application.
+export const checkLog = () => {
+  const problems = [];
+  const byQuestion = {};
+  for (const r of listApplications()) {
+    for (const f of Object.values(r.pages).flat()) {
+      if (f.required && !f.answer) problems.push(`${r.job}: "${f.question}" was required but is blank`);
+      if (!f.answer || f.answer.startsWith('[')) continue;
+      const q = norm(f.question);
+      ((byQuestion[q] ||= {})[norm(f.answer)] ||= []).push({ job: r.job, q: f.question, a: f.answer });
+    }
+  }
+  for (const v of Object.values(byQuestion)) {
+    const kinds = Object.values(v);
+    if (kinds.length > 1) problems.push(`"${kinds[0][0].q}" got different answers: ${kinds.map((k) => `"${k[0].a.slice(0, 60)}" (${k[0].job})`).join(' vs ')}`);
+  }
+  return problems;
+};
