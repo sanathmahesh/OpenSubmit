@@ -25,7 +25,7 @@ Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:
 npx https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz setup
 ```
 
-If it asks "Ok to proceed?", type `y`. Setup checks Chrome, connects OpenSubmit to Claude Code and Codex if you have them, and asks for your resume. To update later, run `~/.opensubmit/opensubmit update`.
+If it asks "Ok to proceed?", type `y`. Setup checks Chrome, connects OpenSubmit to Claude Code and Codex if you have them, asks for your resume, and asks the visa, salary and personal questions most forms repeat. You can skip any of them. To update later, run `~/.opensubmit/opensubmit update`.
 
 <details>
 <summary>Or install from a copy of the code</summary>
@@ -51,7 +51,7 @@ Open a new terminal, start `claude` or `codex`, and say:
 1. **"Set up my OpenSubmit profile from my resume."** It shows you what it found and points out anything that isn't in your resume. Nothing is saved until you say it's right.
 2. **"Use OpenSubmit to apply to this job: (link)"**
 
-It will stop and ask you about things only you should answer, like visas and salary. If the company wants an account, you sign in yourself in the Chrome window.
+Visa, salary and personal questions use the answers you gave during setup. If a form asks something those don't clearly cover, it stops and asks you. If the company wants an account, you sign in yourself in the Chrome window.
 
 ### With a model on your own computer
 
@@ -87,7 +87,7 @@ The job readers and the employer list come from [career-ops](https://github.com/
 - **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
 - **Ask for or type a password** or a sign-in code.
 - **Get past a CAPTCHA.** It hands it to you.
-- **Answer for you** on visas, background checks, salary, relocation, consent, gender, race, disability or veteran status.
+- **Make up an answer** on visas, background checks, salary, relocation, gender, race, disability or veteran status. It only reuses what you typed yourself, when the question clearly matches. It always asks you about consent and terms.
 - **Pick something "close enough"** when a list doesn't have the right choice. It leaves the box blank and tells you.
 
 AI can still get things wrong. Read the whole application before you press Submit.
@@ -100,6 +100,7 @@ Everything is in one folder on your computer, `.opensubmit` in your home folder:
 | --- | --- |
 | Your profile | `profile.json` |
 | Answers to ordinary questions, so you aren't asked twice | `answers.json` |
+| Your visa, salary and personal answers. Change them with `~/.opensubmit/opensubmit answers` | `standing.json` |
 | Every application: questions, answers, who answered, and a picture | `applications/` |
 | Chrome's sign-ins for job sites | `browser/` |
 
