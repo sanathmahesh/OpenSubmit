@@ -70,6 +70,18 @@ test('the button rules, one by one', () => {
   assert.doesNotMatch('Apply with Google', new RegExp(APPLY, 'i')); assert.doesNotMatch('Continue and submit', new RegExp(NEXT, 'i'));
 });
 
+test('names and questions that hide a Submit button', () => {
+  const t = (name, o = {}) => ({ name, kind: 'button', link: '', opens: false, submits: false, popup: false, plain: false, boxes: 0, peers: [name], about: '', ...o });
+  const may = (x, o = {}) => mayClick(x, { started: true, form: true, final: false, ...o }) === null;
+  for (const n of ['Continue to complete application', 'Next: confirm and finalise', 'Continue to confirm']) assert.ok(!may(t(n)), n);
+  for (const about of ['Submit your application?', 'Are you sure?', 'Ready to send your details?']) assert.ok(!may(t('Yes', { about, peers: ['Yes', 'No'] })), about);
+  assert.ok(!may(t('Yes'))); assert.ok(!may(t('OK')));
+  assert.ok(may(t('Yes', { about: 'Did you finish school?', peers: ['Yes', 'No'] })));
+  assert.ok(may(t('Cancel', { about: 'Submit your application?' })));
+  assert.ok(!may(t('Submit it all', { kind: 'choice', popup: true }))); assert.ok(may(t('Remote', { kind: 'choice', popup: true })));
+  assert.ok(!may(t("Let's go"), { started: false })); assert.ok(may(t("Let's go"), { started: false, form: false }));
+});
+
 test('two jobs on one unknown site are two jobs', () => {
   assert.notEqual(store.jobKey('https://tiny.co/apply?job=1&utm_source=x'), store.jobKey('https://tiny.co/apply?job=2'));
   assert.equal(store.jobKey('https://tiny.co/apply?job=1&utm_source=x'), store.jobKey('https://tiny.co/apply?job=1'));

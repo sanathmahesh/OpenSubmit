@@ -45,7 +45,7 @@ const sameFile = (page, file) => page.toLowerCase().includes(path.basename(Strin
 // Ways to say "take me to the form". Never "apply with ..." or "easy apply", which can send something straight away.
 export const APPLY = "^(apply|apply (now|here|online|today)|apply (for|to) (this |the )?(job|position|role|opening|vacancy|opportunity)( now)?|apply on (the )?(company|employer)('s)?( web)? ?site|start (my |your |an |the )?application|begin application|i.?m interested)$";
 // Ways to say "next page". Anything that also talks about sending is left alone.
-export const NEXT = '^(?!.*(\\bsubm|\\bsend|\\bfinish|\\bapply|\\bpay))(next|continue|proceed|save (and|&) (next|continue|proceed)|(next|continue to|proceed to|go to)( the)?( next)? (step|page|section)|continue to [\\w ]{3,40}|next: [\\w ]{3,40})( ?[>\u2192\u203a\u00bb]+)?$';
+export const NEXT = '^(?!.*(\\bsubm|\\bsend|\\bfinish|\\bfinali|\\bcomplet|\\bconfirm|\\bplace|\\bapply|\\bpay))(next|continue|proceed|save (and|&) (next|continue|proceed)|(next|continue to|proceed to|go to)( the)?( next)? (step|page|section)|continue to [\\w ]{3,40}|next: [\\w ]{3,40})( ?[>\u2192\u203a\u00bb]+)?$';
 const SUBMIT = /^submit( application)?$/i;
 // Any wording that sends the application. Seeing one means this is the last page.
 export const FINAL = /^(\w+ (and|&) )?(submit|send|finish|complete)( (and|&) \w+)?( (my|your|the|this))?( job)?( application)?( now)?$|^\w+ (and|&) apply$/i;
@@ -183,7 +183,7 @@ export class Harness {
       if (s && !isJobSite(new URL(s.url).hostname)) {
         const now = JSON.stringify([s.url, s.kind, s.buttons.length, s.fields.length]);
         calm = now === last && !s.loading ? calm + 1 : 0; last = now;
-        if (calm >= 12) return s;
+        if (calm >= (before ? 48 : 12)) return s; // after a click, a slow site gets 12 seconds to answer
       }
       if (s && s.kind !== 'unknown' && (!before || s.kind !== before.kind || s.step !== before.step || s.url !== before.url || s.errors.length)) return this.still();
     }
