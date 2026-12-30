@@ -9,7 +9,7 @@
   "bugs": "https://github.com/sanathmahesh/OpenSubmit/issues",
   "keywords": ["mcp", "job-application", "workday", "claude-code", "codex", "ollama", "local-llm"],
   "bin": { "opensubmit": "src/cli.js" },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "scripts": { "test": "node --test" },
   "files": ["src", "README.md", "LICENSE"],
   "dependencies": {

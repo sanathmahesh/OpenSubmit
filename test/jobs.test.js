@@ -74,7 +74,7 @@ test('a search reports every board: read, failed, gone, partly read and not cove
     return { jobs: b.url === 'part' ? part : [job({ board: 'ok' }), job({ board: 'ok', title: 'Chef', url: 'https://x.test/chef' })], partial: b.url === 'part' };
   });
   assert.deepEqual([c.checked, c.failed, c.closed_boards, c.left], [2, 1, 1, 0]);
-  assert.equal(c.sources[0].why, 'socket closed (1)'); assert.equal(c.sources[0].partly_read, 1);
+  assert.equal(c.sources[0].why, 'could not connect (1)'); assert.equal(c.sources[0].partly_read, 1);
   assert.ok(c.not_covered.some((g) => g.source === 'LinkedIn'));
   assert.equal(ranked().length, 2); // the chef is not on the list
 });
@@ -161,4 +161,10 @@ test('the employer list loads, and every request says it is OpenSubmit', async (
   const ua = await import('../src/vendor/career-ops/user-agent.mjs'); const tls = await import('../src/vendor/career-ops/providers/_tls-connect.mjs');
   for (const v of Object.values(ua)) assert.match(v, /OpenSubmit/);
   assert.equal(tls.isBrowserLikeTlsHost('adobe.wd5.myworkdayjobs.com'), false);
+});
+
+test('being offline does not use up the day: the search stops early and those boards are tried again', async () => {
+  saveSearch(want); let reads = 0;
+  const c = await run(Array.from({ length: 60 }, (_, i) => board(`b${i}`)), async () => { reads++; throw new TypeError('fetch failed'); });
+  assert.ok(reads < 20); assert.match(c.sources[0].why, /could not connect/); assert.match(c.sources[0].stopped, /could not be reached/);
 });

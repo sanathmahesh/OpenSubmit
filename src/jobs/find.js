@@ -9,10 +9,13 @@ import { loadSearch } from './search.js';
 
 const HOUR = 36e5;
 const AGAIN = 20 * HOUR; // a board is read once a day
+const SOON = HOUR; // a board that failed gets another try
 const DEAD = 14 * 24 * HOUR; // a board that no longer exists is tried again after two weeks
 // Boards read at the same time on each job system. Systems that answer from one address get fewer.
 const LANES = { paylocity: 2, join: 2, ashby: 4, lever: 3, smartrecruiters: 4, workable: 2, workday: 4, 'adp-myjobs': 2, 'zoho-recruit': 3 };
 const TIMEOUT = 90000;
+const GIVE_UP = 8; // refusals or dead connections in a row before a job system is left alone
+const waitFor = (r) => (r.why === 'gone' ? DEAD : r.ok ? AGAIN : SOON);
 
 export const need = () => { const s = loadSearch(); if (!s?.titles.length) throw new Error('No search saved yet. Ask the user what jobs they want, then call save_search.'); return s; };
 const idOf = (url) => crypto.createHash('sha1').update(urlKey(url)).digest('hex').slice(0, 10);
@@ -55,6 +58,7 @@ const reason = (e) => {
   if (s === 404 || s === 410 || /\b(404|410)\b/.test(m)) return 'gone';
   if (s === 429 || s === 401 || s === 403 || /\b(429|403|401)\b/.test(m) || e?.cfMitigated) return 'refused';
   if (/timed? ?out|abort/i.test(m)) return 'too slow';
+  if (/fetch failed|ENOTFOUND|EAI_AGAIN|ECONN|network|socket/i.test(m)) return 'could not connect';
   return m.slice(0, 120);
 };
 const timed = (run, ms) => { let t; const c = new AbortController(); return Promise.race([run(c.signal), new Promise((_, no) => { t = setTimeout(() => { c.abort(); no(new Error('timed out')); }, ms); })]).finally(() => clearTimeout(t)); };
@@ -79,7 +83,7 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
   const sig = sameSearch(s);
   let log = read('checked.json', { sig, boards: {} });
   if (log.sig !== sig) log = { sig, boards: Object.fromEntries(Object.entries(log.boards).filter(([, b]) => b.why === 'gone')) }; // new titles, so every live board counts again
-  const due = (b) => { const r = log.boards[b.url]; return !r || Date.now() - r.at > (r.why === 'gone' ? DEAD : AGAIN); };
+  const due = (b) => { const r = log.boards[b.url]; return !r || Date.now() - r.at > waitFor(r); };
   const first = new Set(s.first_companies.map(company));
   const rank = (b) => { const r = log.boards[b.url]; return first.has(company(b.name)) ? 0 : r?.fit ? 1 : !r ? 2 : 3; };
   const lanes = {};
@@ -104,7 +108,7 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
   try {
     await Promise.all(Object.entries(lanes).map(async ([lane, queue]) => {
       const worker = async () => {
-        while (queue.length && !over() && !((refused[lane] || 0) >= 8 && lane !== 'feeds')) {
+        while (queue.length && !over() && !((refused[lane] || 0) >= GIVE_UP && lane !== 'feeds')) {
           const b = queue.shift(); const rec = { at: Date.now() };
           try {
             const r = await timed((signal) => reader(b, { wanted: (t) => titleFit(t, s.titles) > 0, signal }), TIMEOUT);
@@ -113,7 +117,7 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
             found.push(...fit);
             if (!r.partial && !b.feed) shut.push({ board: b.url, keys: new Set(r.jobs.map((j) => urlKey(j.url))) });
             refused[lane] = 0;
-          } catch (e) { rec.why = reason(e); refused[lane] = rec.why === 'refused' ? (refused[lane] || 0) + 1 : 0; }
+          } catch (e) { rec.why = reason(e); refused[lane] = ['refused', 'could not connect'].includes(rec.why) ? (refused[lane] || 0) + 1 : 0; }
           log.boards[b.url] = rec; run.checked++;
         }
       };
@@ -121,7 +125,7 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
     }));
   } finally { clearInterval(timer); flush(); }
   // Lists that ask OpenSubmit to stop are left alone for the rest of the pass, and the person is told.
-  const stopped = Object.keys(refused).filter((l) => l !== 'feeds' && refused[l] >= 8);
+  const stopped = Object.keys(refused).filter((l) => l !== 'feeds' && refused[l] >= GIVE_UP);
   write('coverage.json', { at: Date.now(), stopped });
   if (!over()) await readBest({ opener, stop: over });
   return coverage(all);
@@ -162,7 +166,7 @@ export function coverage(all = [...feeds(need()), ...boards()]) {
   }
   const sources = Object.values(by).map((c) => {
     const why = Object.entries(c.why).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, n]) => `${w} (${n})`).join(', ');
-    return { ...Object.fromEntries(Object.entries(c).filter(([k, v]) => k !== 'why' && (v || ['boards', 'checked', 'left'].includes(k)))), ...(why ? { why } : {}), ...(last.stopped.includes(c.source) ? { stopped: 'it kept refusing, so it was left alone until the next search' } : {}) };
+    return { ...Object.fromEntries(Object.entries(c).filter(([k, v]) => k !== 'why' && (v || ['boards', 'checked', 'left'].includes(k)))), ...(why ? { why } : {}), ...(last.stopped.includes(c.source) ? { stopped: 'it kept refusing or could not be reached, so it was left alone until the next search' } : {}) };
   }).sort((a, b) => b.boards - a.boards);
   const sum = (k) => sources.reduce((n, x) => n + (x[k] || 0), 0);
   return { boards: sum('boards'), checked: sum('checked'), left: sum('left'), failed: sum('failed'), closed_boards: sum('closed_boards'), sources, not_covered: GAPS };

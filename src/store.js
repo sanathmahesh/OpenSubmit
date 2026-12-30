@@ -38,10 +38,14 @@ export const rememberAnswer = (f, value) => {
 const slug = (s) => norm(s).replace(/ /g, '-').slice(0, 60) || 'job';
 export const jobKey = (url) => {
   const u = new URL(url);
-  let p = u.pathname.replace(/\/apply(\/.*)?$/i, '').replace(/\/$/, '');
+  let p = u.pathname.replace(/\/(apply(\/.*)?|application)\/?$/i, '').replace(/\/$/, '');
   // The same Workday job has several links: with or without a language, and under /job/ or /details/.
   if (/\.myworkday(jobs|site)\.com$/i.test(u.host)) p = p.replace(/^\/[a-z]{2}-[a-z]{2}(?=\/)/i, '').replace(/\/(job|details)\/(.*\/)?/i, '/job/');
-  return u.host + p;
+  // Greenhouse forms shown inside a company's own page are only told apart by a number in the link.
+  const gh = u.host.endsWith('greenhouse.io') && p.match(/^\/([^/]+)\/jobs\/(\d+)/);
+  if (gh) return `greenhouse.io/${gh[1]}/jobs/${gh[2]}`; // the old and new Greenhouse addresses are the same job
+  const id = u.searchParams.get('gh_jid') || (/\/embed\/job_app/.test(u.pathname) && u.searchParams.get('token'));
+  return u.host + p + (id ? `?${id}` : '');
 };
 
 export class AppLog {

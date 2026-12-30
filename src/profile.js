@@ -8,7 +8,11 @@ const squash = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[
 const MONTHS = ['jan(?:uary)?', 'feb(?:ruary)?', 'mar(?:ch)?', 'apr(?:il)?', 'may', 'june?', 'july?', 'aug(?:ust)?', 'sept?(?:ember)?', 'oct(?:ober)?', 'nov(?:ember)?', 'dec(?:ember)?'];
 const inText = (value, text) => {
   const d = /^(?:(\d\d)\/)?(\d{4})$/.exec(value);
-  if (!d) return squash(text).includes(squash(value));
+  if (!d) {
+    // "4.0" squashed is "40", which turns up by accident, so short and numeric values must stand on their own.
+    if (/^[\d.,/ ]+$/.test(value) || squash(value).length < 4) return new RegExp(`(?<![\\p{L}\\p{N}])${value.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}]|\\.\\d)`, 'iu').test(text);
+    return squash(text).includes(squash(value));
+  }
   const year = `(?:${d[2]}|['’]${d[2].slice(2)})`;
   if (!d[1]) return new RegExp(`(?<!\\d)${year}(?!\\d)`).test(text);
   // "06/2024", "June 2024", "Jun. '24", "2024-06", and "May - Aug 2024", where the year is written once.
@@ -64,7 +68,8 @@ export async function checkProfile(input, old = {}) {
         const all = `${text}\n${links.join('\n')}`;
         const look = (label, v) => { if (v && !inText(v, all)) unsure.push(`${label}: "${v.length > 90 ? `${v.slice(0, 90)}...` : v}"`); };
         for (const k of ['first_name', 'last_name', 'email', 'phone', 'address', 'city', 'zip', 'linkedin', 'github', 'website']) {
-          look(k, k === 'phone' ? String(p[k] || '').replace(/\D/g, '').slice(-10) : ['linkedin', 'github', 'website'].includes(k) ? String(p[k] || '').replace(/^(https?:\/\/)?(www\.)?/i, '') : p[k]);
+          if (k === 'phone') { const n = String(p[k] || '').replace(/\D/g, '').slice(-10); if (n && !all.replace(/\D/g, '').includes(n)) unsure.push(`phone: "${p[k]}"`); continue; }
+          look(k, ['linkedin', 'github', 'website'].includes(k) ? String(p[k] || '').replace(/^(https?:\/\/)?(www\.)?/i, '') : p[k]);
         }
         (p.work || []).forEach((w, i) => {
           for (const k of ['title', 'company', 'location', 'from', 'to']) look(`work ${i + 1} ${k}`, w[k]);
