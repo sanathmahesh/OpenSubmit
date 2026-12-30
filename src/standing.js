@@ -70,7 +70,7 @@ const oneOf = (options, fits) => { const m = options.filter(fits); return m.leng
 // Turns yes or no into the choice on this site. Without a list of choices it is just "Yes" or "No".
 const yesNo = (answer, f) => {
   if (answer !== 'Yes' && answer !== 'No') return undefined;
-  if (!f.options?.length) return f.type === 'text' || f.type === 'long_text' || f.type === 'dropdown' ? answer : undefined;
+  if (!f.options?.length) return ['text', 'long_text', 'dropdown', 'search', 'list'].includes(f.type) ? answer : undefined;
   if (f.options.some((o) => !/^(yes|no|select( one)?|choose( one)?)$/.test(flat(o)))) return undefined; // "Yes, with conditions" is for the person
   return oneOf(f.options, (o) => flat(o) === answer.toLowerCase());
 };
@@ -167,7 +167,7 @@ export function standingAnswer(field, saved = loadStanding()) {
     if (!byLabel && !byChoices) continue;
     if (key === 'hispanic' && /ethnicity$/.test(label) && options.some((o) => personal.race.choices(bare(o)))) continue; // that one is about race
     if (!saved[key]) return undefined;
-    if (!options.length) return f.type === 'dropdown' ? saved[key] : undefined;
+    if (!options.length) return ['dropdown', 'search', 'list'].includes(f.type) ? saved[key] : undefined;
     return saved[key] === SKIP ? oneOf(options, declines) : p.pick(saved[key], options, saved, label);
   }
   return undefined;

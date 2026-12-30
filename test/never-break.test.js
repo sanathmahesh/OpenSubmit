@@ -129,6 +129,14 @@ test('a list whose choices only show after typing is caught too, and cleared', a
   const r = await h.fill({ 'Your background': VET[1] });
   assert.deepEqual(r.ask_user, ['Your background']); assert.equal(await value('Your background'), '');
 });
+test('a Greenhouse list about a personal subject goes to the person too', async () => {
+  await form('<label for=rs>Current status</label><div class=select__control style="border:1px solid;height:30px"><span class=v></span><input id=rs role=combobox class=select__input></div>', `const c = document.querySelector('.select__control');
+    c.onclick = () => { if (document.querySelector('.pop')) return; pop(document.querySelector('main'), ${JSON.stringify(VET)}, (o) => { const v = c.querySelector('.v'); v.className = 'select__single-value'; v.textContent = o; document.querySelector('.pop').remove(); open = null; }); }`);
+  const r = await h.fill({ 'Current status': VET[0] });
+  assert.deepEqual([r.ask_user, r.filled, await value('Current status')], [['Current status'], [], '']);
+  assert.deepEqual((await h.fill({ 'Current status': VET[0] }, { confirmed: ['Current status'] })).filled, ['Current status']);
+  assert.ok(!JSON.stringify((await h.questions()).questions.map((q) => q.value)).includes('veteran'));
+});
 test('a personal choice the person made is hidden from the AI and the log', async () => {
   await form('', `const d = drop('Current status', 0, ${JSON.stringify(VET)}); d.querySelector('button').textContent = 'I am a veteran'; document.querySelector('main').append(d, el('<label><input type=checkbox checked> I have a disability</label>'), el('<label><input type=checkbox> I am a protected veteran</label>'))`);
   assert.doesNotMatch(JSON.stringify((await h.questions()).questions[0]), /veteran/);

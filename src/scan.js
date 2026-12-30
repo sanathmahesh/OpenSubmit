@@ -4,7 +4,7 @@
 export function scanPage(arg = {}) {
   // Drops characters nobody can see, and shortens absurdly long text to its start and end. Same text in, same text out.
   const clean = (s, max = 500) => {
-    const t = (s || '').replace(/(?![\t-\r])[\p{Cc}\p{Cf}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0000}-\u{e0fff}]/gu, '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim();
+    const t = (s || '').replace(/(?![\t-\r])[\p{Cc}\p{Cf}\u034f\u115f\u1160\u3164\uffa0\ufe00-\ufe0f\u{e0000}-\u{e0fff}]/gu, '').replace(/\s+/g, ' ').replace(/\s*[*✱]\s*$/, '').trim();
     const c = [...t];
     return c.length <= max ? t : `${c.slice(0, max - 60).join('').trim()} ... ${c.slice(-50).join('').trim()}`;
   };
@@ -135,6 +135,7 @@ export function scanPage(arg = {}) {
   const labelEl = (el) => (el.labels && el.labels[0]) || null;
 
   const labelOf = (el) => {
+    if (el.dataset.osLabel) return el.dataset.osLabel; // left by sites/index.js
     const l = labelEl(el);
     if (l && clean(words(l))) return words(l);
     const by = byIds(el.getAttribute('aria-labelledby'));
@@ -147,10 +148,12 @@ export function scanPage(arg = {}) {
     return el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.name || '';
   };
   const groupLabel = (g) => {
+    if (g.dataset.osLabel) return g.dataset.osLabel;
     const lg = g.querySelector(':scope > legend, :scope > label, legend');
     return (lg && words(lg)) || byIds(g.getAttribute('aria-labelledby')) || g.getAttribute('aria-label') || '';
   };
   const sectionOf = (el) => {
+    if (el.dataset.osSection) return el.dataset.osSection;
     for (let p = el.parentElement; p; p = p.parentElement) {
       if (p.getAttribute('role') !== 'group') continue;
       // On real Workday the heading sits a few boxes deep, and is only tied to its group by id.
@@ -162,7 +165,7 @@ export function scanPage(arg = {}) {
     return '';
   };
   const isRequired = (el, raw) =>
-    el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test((raw || '').trim()) ||
+    el.required || Boolean(el.dataset.osRequired) || Boolean(el.closest('[data-os-group]')?.dataset.osRequired) || el.getAttribute('aria-required') === 'true' || /[*✱]\s*$/.test((raw || '').trim()) ||
     /\brequired\b/i.test(el.getAttribute('aria-label') || '');
 
   const fields = [];
@@ -199,21 +202,30 @@ export function scanPage(arg = {}) {
   const chosen = (input) => chosenEls(input).map((o) => clean(words(o), 200)).filter((v, i, a) => v && a.indexOf(v) === i);
 
   const doneGroups = new Set();
-  const all = [...document.querySelectorAll('input, textarea, select, button[aria-haspopup="listbox"]')];
+  const all = [...document.querySelectorAll('input, textarea, select, button[aria-haspopup="listbox"], [data-os-kind]')];
   for (const el of all) {
     const type = (el.type || '').toLowerCase();
     if (el.disabled || type === 'hidden' || type === 'submit' || type === 'button' && el.tagName === 'INPUT') continue;
 
     if (type === 'password') continue; // never listed, never filled
+    if (el.dataset.osSkip) continue;
     if (el.autocomplete === 'one-time-code' || (type !== 'checkbox' && type !== 'radio' && /one.?time (pass)?code|verification code|security code|passcode|\botp\b/i.test(labelOf(el)))) { code ||= shown(el); continue; }
+    if (el.dataset.osKind && type !== 'file') {
+      const yesno = el.dataset.osKind === 'yesno';
+      add(el, yesno ? 'choice' : el.dataset.osKind, labelOf(el), yesno ? { yesno, options: ['Yes', 'No'] } : {});
+      const f = fields.at(-1);
+      if (f) f.value = el.dataset.osValue || '';
+      continue;
+    }
 
     const picker = el.closest('[data-automation-id="multiSelectContainer"]');
     if (!canUse(el)) continue;
 
     if (type === 'file') {
       const f = add(el, 'file', clean(labelOf(el)).replace(/^(drop files here|select files?)$/i, '') || sectionOf(el) || 'Upload');
+      if (f && /[*✱]\s*$/.test(labelOf(el).trim())) f.required = true;
       const zone = el.closest('[role="group"]') || el.parentElement;
-      if (f) f.value = (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
+      if (f) f.value = el.dataset.osValue || (el.files && el.files[0]?.name) || (zone?.innerText.match(/[^\n/\\]+\.(pdf|docx?|txt|rtf)\b/i) || [''])[0];
       continue;
     }
 
@@ -233,7 +245,7 @@ export function scanPage(arg = {}) {
     }
 
     if (type === 'radio' || type === 'checkbox') {
-      const g = el.closest('fieldset, [role="radiogroup"], [data-automation-id$="CheckboxGroup"]') || (type === 'radio' ? formField(el) : null);
+      const g = el.closest('[data-os-group], fieldset, [role="radiogroup"], [data-automation-id$="CheckboxGroup"]') || (type === 'radio' ? formField(el) : null);
       const peers = g
         ? [...g.querySelectorAll(`input[type="${type}"]`)]
         : type === 'radio' && el.name ? [...document.querySelectorAll('input[type="radio"]')].filter((r) => r.name === el.name) : [el];
@@ -243,7 +255,7 @@ export function scanPage(arg = {}) {
         doneGroups.add(key);
         const inView = peers.filter(canSee);
         const opts = cleanAll(inView.map(labelOf));
-        const outer = g ? groupLabel(g) || (formField(g) && groupLabel(formField(g))) : '';
+        const outer = g ? groupLabel(g) || (g.parentElement && formField(g.parentElement) && groupLabel(formField(g.parentElement))) : '';
         const f = add(inView[0], type === 'radio' ? 'choice' : 'choices', outer || opts.join(' / '), { options: opts, peers: inView });
         if (f) f.value = opts.filter((_, i) => inView[i].checked).join('; ');
       } else {
@@ -255,9 +267,9 @@ export function scanPage(arg = {}) {
 
     if (el.tagName === 'SELECT') {
       const names = cleanAll([...el.options].map((o) => o.textContent));
-      const f = add(el, 'select', labelOf(el), { names, options: names.filter((t, i) => t && getComputedStyle(el.options[i]).display !== 'none' && !/^(select|choose)( one)?\b/i.test(t)) });
-      const t = names[el.selectedIndex] || '';
-      if (f) f.value = /^(select|choose)( one)?\b/i.test(t) ? '' : t;
+      const prompt = (i) => !names[i] || (i === 0 && el.options[0].value === '') || /^(select|choose)( one)?\b/i.test(names[i]); // "Click here" with nothing behind it is not an answer
+      const f = add(el, 'select', labelOf(el), { names, options: names.filter((_, i) => !prompt(i) && getComputedStyle(el.options[i]).display !== 'none') });
+      if (f) f.value = el.selectedIndex < 0 || prompt(el.selectedIndex) ? '' : names[el.selectedIndex];
       continue;
     }
     if (el.tagName === 'BUTTON') {
@@ -281,9 +293,10 @@ export function scanPage(arg = {}) {
 
   const body = document.body.innerText;
   const step = clean((document.querySelector('[data-automation-id="progressBarActiveStep"]') || document.querySelector('[aria-current="step"]'))?.innerText, 200).replace(/^current step \d+ of \d+ ?/i, '');
-  const captcha = [...document.querySelectorAll('iframe')].some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && !/size=invisible/i.test(f.src) && getComputedStyle(f).visibility !== 'hidden' && box(f).height > 40 && box(f).width > 40);
+  const captcha = [...document.querySelectorAll('iframe')].some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && !/size=invisible/i.test(f.src) && !f.closest('.grecaptcha-badge') && getComputedStyle(f).visibility !== 'hidden' && box(f).height > 40 && box(f).width > 40);
   let kind = 'unknown';
-  if (/page you are looking for doesn.t exist|no longer accepting|job is no longer|position has been filled/i.test(body)) kind = 'closed';
+  if (document.documentElement.dataset.osClosed) kind = 'closed';
+  else if (/page you are looking for doesn.t exist|no longer accepting|job is no longer|position has been filled/i.test(body)) kind = 'closed';
   else if (/you(.ve| have)? (already|previously) applied|already (applied|submitted an application) (to|for) this/i.test(body)) kind = 'already_applied';
   else if (/application (was |has been )?(submitted|received)|thank(s| you) for (applying|your application)/i.test(body) && !fields.length) kind = 'submitted';
   else if (captcha) kind = 'captcha';
@@ -383,7 +396,7 @@ export function tagPersonal({ source, values }) {
     if (!text || !el || el.closest('script, style, noscript, template')) continue;
     if (known.has(text)) cover(el);
     if (!re.test(text)) continue;
-    const field = el.closest('[data-automation-id^="formField"], fieldset, .field, .form-field, tr, li');
+    const field = el.closest('[data-automation-id^="formField"], fieldset, .field, .form-field, .select, .application-question, .ashby-application-form-field-entry, [data-os-group], tr, li');
     if (field) { cover(field); continue; }
     if (text.length > 300) continue; // a long legal paragraph is not an answer
     let p = el;

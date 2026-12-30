@@ -17,7 +17,9 @@ test('an AI can drive it the way Claude Code or Codex would', async () => {
   try {
     assert.equal((await client.listTools()).tools.length, 10);
     assert.ok((await call('get_profile')).empty);
-    await call('save_profile', { profile: { first_name: 'Asha', last_name: 'Rao', email: 'a@example.com', phone: '4125550100' } });
+    const shown = await call('save_profile', { profile: { first_name: 'Asha', last_name: 'Rao', email: 'a@example.com', phone: '4125550100' } });
+    assert.equal(shown.saved, false); assert.match(shown.show_user, /Asha Rao/); assert.ok((await call('get_profile')).empty);
+    assert.ok((await call('save_profile', { user_checked: true })).saved);
     const v = await call('open_job', { url: `${site.url}/open/9` });
     assert.equal(v.state, 'form');
     const auto = await call('autofill');
@@ -27,5 +29,5 @@ test('an AI can drive it the way Claude Code or Codex would', async () => {
     assert.equal((await call('next_page')).page, 'My Experience');
     assert.equal((await call('submit')).state, 'not_submitted');
     assert.equal((await call('get_log')).applications.length, 1);
-  } finally { await client.close(); site.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await client.close(); site.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
