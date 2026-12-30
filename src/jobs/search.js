@@ -1,7 +1,9 @@
 // What the person is looking for. Set once, used by every search and every batch.
 import { read, write } from './files.js';
+import { STEPS } from './task.js';
 
 export const SEARCH_EXAMPLE = {
+  wish: '', // what the person said they want, in their own words. Their AI judges jobs against it.
   titles: ['Software Engineer'], // every word must be in the job's title; Developer counts as Engineer, Sr. as Senior
   not_titles: [], // skip a job if its title has any of these
   levels: [], // intern, entry, senior, lead, executive. Empty means any. A title with no level always passes.
@@ -37,7 +39,7 @@ export function checkSearch(input, old = loadSearch() || { ...SEARCH_EXAMPLE, ti
       const n = v === null || v === '' ? null : Number(v);
       if (n === null ? want !== null : !Number.isFinite(n) || n < 0) { problems.push(`${k} should be a number`); continue; }
       s[k] = n;
-    } else s[k] = String(v).trim();
+    } else s[k] = String(v ?? '').trim().slice(0, k === 'wish' ? 2000 : 100);
   }
   if (!s.titles.length) problems.push('titles is empty. Ask the user what jobs they want.');
   if (!['yes', 'no', 'only'].includes(s.remote)) problems.push('remote should be yes, no or only');
@@ -49,6 +51,6 @@ export function saveSearch(input) {
   const r = checkSearch(input);
   if (r.problems.length) return { saved: false, problems: r.problems };
   write('search.json', r.search);
-  return { saved: true, search: r.search, next: 'Offer the user linkedin_alerts, which lists the LinkedIn job alerts to turn on for this search.' };
+  return { saved: true, search: r.search, next: STEPS };
 }
 export const need = () => { const s = loadSearch(); if (!s?.titles.length) throw new Error('No search saved yet. Ask the user what jobs they want, then call save_search.'); return s; };

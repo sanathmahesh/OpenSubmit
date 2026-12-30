@@ -1,4 +1,5 @@
 // opensubmit search / find / jobs / add, for people who like a terminal or want a daily run with cron.
+import { saveKey } from './extra.js';
 import { loadSearch, saveSearch, SEARCH_EXAMPLE } from './search.js';
 import { addFromFile, startSearch, stopSearch } from './find.js';
 import { linkedinAlerts } from './alerts.js';
@@ -9,6 +10,16 @@ import { listJobs } from './tools.js';
 export async function jobsCli(cmd, args, say, ask) {
   const opt = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? undefined : args[i + 1]; };
   if (cmd === 'search') {
+    const words = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--')).join(' ').trim();
+    if (words) {
+      if (!ask) throw new Error('This asks you to check the search, so run it yourself in a terminal. Your AI can use save_search instead.');
+      const { findModel } = await import('../local.js'); const { searchFromWords } = await import('./local.js');
+      const r = await searchFromWords(await findModel({ model: opt('model'), url: opt('url') }), words);
+      if (r.problems.length) return say(r.problems.join('\n'));
+      for (const k of ['titles', 'places', 'remote', 'levels', 'min_salary', 'not_titles', 'not_companies', 'skip_if_says', 'skills']) if (r.search[k]?.length || typeof r.search[k] === 'number') say(`${k}: ${[].concat(r.search[k]).join(', ')}`);
+      if (!/^(y|yes)$/i.test((await ask('\nSave this search? You can change any line later, for example with --places "Tulsa, OK; Broken Arrow, OK". [y/N] ')).trim())) return say('Not saved.');
+      saveSearch(r.search); return say('Saved. "opensubmit find" looks for jobs, and "opensubmit judge" has your model read the best ones.');
+    }
     const next = {};
     for (const [k, v] of Object.entries(SEARCH_EXAMPLE)) { const x = opt(k); if (x !== undefined) next[k] = Array.isArray(v) ? x.split(k === 'places' ? /\s*;\s*/ : /\s*[,;]\s*/).filter(Boolean) : x; }
     if (Object.keys(next).length) { const r = saveSearch(next); return say(r.saved ? 'Saved. "opensubmit alerts" lists the LinkedIn job alerts to turn on for it.' : r.problems.join('\n')); }
@@ -22,6 +33,22 @@ export async function jobsCli(cmd, args, say, ask) {
     for (const s of c.sources) say(`  ${s.source.padEnd(26)} ${String(s.checked).padStart(6)} of ${s.boards}${s.failed ? `, ${s.failed} failed: ${s.why}` : ''}${s.partly_read ? `, ${s.partly_read} only partly read` : ''}${s.stopped ? `. ${s.stopped}` : ''}`);
     say('\nNot covered:'); for (const g of c.not_covered) say(`  ${g.source}: ${g.why}`);
     return process.exit(0); // a slow board may still hold a connection open
+  }
+  if (cmd === 'source') {
+    const [name, off] = args;
+    if (!['adzuna', 'usajobs'].includes(name)) return say('Two job searches need a free key in your own name:\n  opensubmit source adzuna    every kind of work in 19 countries. Get a key at https://developer.adzuna.com\n  opensubmit source usajobs   US government jobs. Get a key at https://developer.usajobs.gov\nAdd "off" to remove a key.');
+    if (off === 'off') { saveKey(name, null); return say(`Removed. ${name} is not searched any more.`); }
+    if (!ask) throw new Error('Only you can add a key. Run this yourself in a terminal.');
+    const [a, b] = name === 'adzuna' ? ['app_id', 'app_key'] : ['email', 'key'];
+    if (name === 'usajobs') say('USAJOBS wants the email you signed up with sent along with every search. It goes to USAJOBS only.');
+    const v = { [a]: (await ask(`${a}: `)).trim(), [b]: (await ask(`${b}: `)).trim() };
+    if (!v[a] || !v[b]) return say('Nothing saved.');
+    saveKey(name, v); return say('Saved on this computer. The next search uses it.');
+  }
+  if (cmd === 'judge') {
+    const { findModel } = await import('../local.js'); const { judgeLocally } = await import('./local.js');
+    const n = await judgeLocally(await findModel({ model: opt('model'), url: opt('url') }), { limit: Number(opt('limit')) || 30, say });
+    return say(n ? `\nRead ${n} jobs. "opensubmit jobs" shows the new order.` : 'Nothing new to judge. Run "opensubmit find" first.');
   }
   if (cmd === 'jobs') {
     const l = listJobs({ limit: Number(opt('limit')) || 25 });
@@ -42,7 +69,9 @@ export async function jobsCli(cmd, args, say, ask) {
 
 // The same batch, with a model on this computer. Submit still only happens inside applyLocally, behind the auto-submit switch.
 async function runLocally(opt, say, ask) {
-  const { applyLocally } = await import('../local.js');
+  const { applyLocally, findModel } = await import('../local.js'); const { judgeLocally } = await import('./local.js');
+  say('Reading the best jobs first, to see which ones really fit.');
+  await judgeLocally(await findModel({ model: opt('model'), url: opt('url') }), { limit: Number(opt('limit')) || 15, say });
   for (;;) {
     const n = await nextJob();
     if (!['apply', 'unfinished'].includes(n.state)) return say(n.message);

@@ -1,7 +1,9 @@
 // The commands an AI uses to find jobs and work through them. server.js adds these to the ten that fill in a form.
 import { z } from 'zod';
 import { loadSearch, saveSearch, SEARCH_EXAMPLE } from './search.js';
-import { addFromFile, addFromText, coverage, isSearching, ranked, startSearch } from './find.js';
+import { TITLES } from './task.js';
+import { addEmployers } from './employers.js';
+import { addFound, addFromFile, addFromText, coverage, judgeJobs, isSearching, ranked, startSearch } from './find.js';
 import { linkedinAlerts } from './alerts.js';
 import { batchReport, finishJob, nextJob } from './batch.js';
 
@@ -9,12 +11,24 @@ const short = (c) => ({ boards: c.boards, checked: c.checked, left: c.left, fail
   sources: c.sources.filter((s) => s.checked || s.failed || s.stopped).map((s) => ({ source: s.source, checked: s.checked, of: s.boards, ...(s.failed ? { failed: s.failed, why: s.why } : {}), ...(s.partly_read ? { partly_read: s.partly_read } : {}), ...(s.stopped ? { stopped: s.stopped } : {}) })),
   not_covered: c.not_covered });
 
-export function listJobs({ limit = 25, min_score = 0, id } = {}) {
-  const all = ranked();
+// The part of a description that says what the job is and asks for, not the opening lines about the company.
+export function gist(text = '', most = 1200) {
+  if (text.length <= most) return text;
+  const at = text.search(/(^|\n)[^\n]{0,40}\b(requirements?|qualifications?|responsibilit|what you.{0,12}(do|need|bring)|you (will|have)|duties|must have|about the (role|job)|position summary|job summary|the role)\b/i);
+  const from = at > 0 ? Math.min(at, text.length - most) : 0;
+  return `${from ? '... ' : ''}${text.slice(from, from + most).trim()} ...`;
+}
+export function listJobs({ limit, min_score = 0, id, to_judge } = {}) {
+  const all = ranked(); limit ??= to_judge ? 10 : 25;
+  if (to_judge) {
+    const s = loadSearch(); const left = all.filter((j) => !j.judged);
+    return { they_want: s.wish || s.titles.join(', '), ...(s.skills.length ? { skills: s.skills } : {}), ...(s.years != null ? { years: s.years } : {}), not_judged_yet: left.length,
+      jobs: left.slice(0, Math.min(limit, 25)).map((j) => ({ id: j.id, title: j.title, company: j.company, place: j.location || 'not stated', ...(j.salary ? { pay: j.salary } : {}), says: gist(j.description || j.snippet) || `No description. ${j.direct ? `Read ${j.url}` : 'Judge by the title'}` })) };
+  }
   if (id) { const j = all.find((x) => x.id === id); return j ? { ...j, posted: j.posted && new Date(j.posted).toISOString().slice(0, 10) } : { message: 'No job with this id on the list.' }; }
   const show = all.filter((j) => j.score >= min_score);
   return { total: all.length, shown: Math.min(limit, show.length), match_threshold: loadSearch().match_threshold, searching_now: isSearching(),
-    jobs: show.slice(0, limit).map((j) => ({ id: j.id, score: j.score, title: j.title, company: j.company, place: j.location || 'not stated', url: j.url, why: j.why, found_on: j.sources, ...(j.direct ? {} : { open_yourself: true }) })) };
+    jobs: show.slice(0, limit).map((j) => ({ id: j.id, score: j.score, title: j.title, company: j.company, place: j.location || 'not stated', url: j.url, why: j.why, ...(j.judged ? {} : { not_judged: true }), found_on: j.sources, ...(j.direct ? {} : { open_yourself: true }) })) };
 }
 export async function find({ wait_seconds = 45 } = {}) {
   const run = startSearch();
@@ -26,14 +40,19 @@ export async function find({ wait_seconds = 45 } = {}) {
 
 export function addJobTools(tool) {
   const list = z.array(z.string()).optional();
-  tool('save_search', 'Save what jobs the user wants. Call it with nothing to see the saved search. Take skills from their resume, and ask the user for the rest: never guess places, pay or level. Raise daily_cap or lower match_threshold only when the user says so.',
-    { titles: list, not_titles: list, levels: z.array(z.enum(['intern', 'entry', 'senior', 'lead', 'executive'])).optional(), places: list, remote: z.enum(['yes', 'no', 'only']).optional(), countries: list, skills: list, years: z.number().nullable().optional(), min_salary: z.number().nullable().optional(), currency: z.string().optional(), skip_if_says: list.describe('leave out jobs whose description has any of these words'), not_companies: list, first_companies: list, posted_within_days: z.number().nullable().optional(), match_threshold: z.number().optional(), daily_cap: z.number().optional(), company_cap: z.number().optional() },
-    (a) => (Object.keys(a).length ? saveSearch(a) : loadSearch() || { empty: true, example: SEARCH_EXAMPLE }));
+  tool('save_search', 'Save what jobs the user wants, in any kind of work. Call it with nothing first: it returns the saved search and how to pick titles. The user says it in plain words; you turn that into settings and show them. Take skills from their resume. Never guess pay, level or where they want to work: ask. Raise daily_cap or lower match_threshold only when the user says so.',
+    { wish: z.string().optional().describe('what the user wants and does not want, in their own words'), titles: list, not_titles: list, levels: z.array(z.enum(['intern', 'entry', 'senior', 'lead', 'executive'])).optional(), places: list.describe('with the towns around them that the user could get to'), remote: z.enum(['yes', 'no', 'only']).optional(), countries: list, skills: list, years: z.number().nullable().optional(), min_salary: z.number().nullable().optional(), currency: z.string().optional(), skip_if_says: list.describe('leave out jobs whose description has any of these words'), not_companies: list, first_companies: list, posted_within_days: z.number().nullable().optional(), match_threshold: z.number().optional(), daily_cap: z.number().optional(), company_cap: z.number().optional() },
+    (a) => (Object.keys(a).length ? saveSearch(a) : ({ ...(loadSearch() || { empty: true, example: SEARCH_EXAMPLE }), how_to_pick_titles: TITLES })));
   tool('find_jobs', 'Look through employers\' job boards and open job feeds for jobs that fit the saved search. A first full pass takes hours, so it answers early and carries on. Always tell the user which sources failed or are not covered.', { wait_seconds: z.number().max(240).optional() }, find);
-  tool('get_jobs', 'The jobs found so far, best match first. Pass an id for the whole description. Jobs marked open_yourself can only be opened by the user.', { limit: z.number().max(100).optional(), min_score: z.number().optional(), id: z.string().optional() }, listJobs);
+  tool('get_jobs', 'The jobs found so far, best match first. Pass an id for the whole description, or to_judge for the next ones to judge. Jobs marked open_yourself can only be opened by the user.', { limit: z.number().max(100).optional(), min_score: z.number().optional(), id: z.string().optional(), to_judge: z.boolean().optional() }, listJobs);
   tool('linkedin_alerts', 'The LinkedIn job alerts the user should turn on for their saved search. Give them the links one at a time to open in their own browser, never open them yourself, and pass turned_on once they say an alert is on. For other job titles, ask the user and add them with save_search first.',
     { turned_on: z.array(z.number().int()).optional().describe('alert numbers'), turned_off: z.array(z.number().int()).optional(), most: z.number().int().min(1).max(20).optional() }, linkedinAlerts);
-  tool('add_jobs', 'Add jobs from text: links the user pastes, or a LinkedIn job alert email they paste or save as a file. LinkedIn itself is never opened.', { text: z.string().optional(), file: z.string().optional().describe('full path to a saved .eml or .txt') }, ({ text, file }) => (file ? addFromFile(file) : addFromText(text || '')));
+  tool('add_employers', 'Give employers you found on the web. OpenSubmit finds the job board behind each careers page, reads all of it, and keeps it for later searches.',
+    { employers: z.array(z.object({ name: z.string(), url: z.string().optional().describe('its careers page') })).min(1).max(15) }, (a) => addEmployers(a));
+  tool('judge_jobs', 'Save how well jobs fit the user, after reading them with get_jobs and to_judge. Your score replaces the rough one. Jobs under the match threshold are never applied to.',
+    { jobs: z.array(z.object({ id: z.string(), fit: z.number().describe('0 to 100'), why: z.string().describe('one short sentence, with anything missing') })).min(1) }, judgeJobs);
+  tool('add_jobs', 'Add single openings: ones you found on the web (jobs), links the user pastes (text), or a LinkedIn job alert email they paste or save as a file. LinkedIn itself is never opened.',
+    { jobs: z.array(z.object({ title: z.string(), company: z.string(), place: z.string().optional(), url: z.string().describe('the opening on the employer\'s own site'), description: z.string().optional() })).max(30).optional(), text: z.string().optional(), file: z.string().optional().describe('full path to a saved .eml or .txt') }, ({ jobs, text, file }) => (jobs?.length ? addFound(jobs) : file ? addFromFile(file) : addFromText(text || '')));
   tool('next_job', 'The next job to apply to: the best one at or above the match threshold, if the daily cap allows. Apply to it, then call finish_job.', {}, () => nextJob());
   tool('finish_job', 'Say how a job from next_job ended. "submitted" only counts if the application log agrees. "again" puts it back on the list. Leave out the id to see today\'s batch.',
     { id: z.string().optional(), result: z.enum(['submitted', 'ready', 'skipped', 'closed', 'needs_user', 'again']).optional(), note: z.string().optional().describe('why it was skipped, or what the user must answer') },
