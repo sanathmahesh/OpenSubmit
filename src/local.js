@@ -2,6 +2,8 @@
 // Small models lose track of long jobs, so code runs every step and the model gets one short task at a time:
 // turn a resume into a profile, or answer a list of questions. The person sees its answers before they go in.
 import { look, act } from './guide.js';
+import { facts, needsProof } from './facts.js';
+import { openJob, withLearned, fillLearned, autofillLearned, nextLearned } from './learn.js';
 import { Harness } from './harness.js';
 import { loadConfig, loadProfile, saveProfile, PROFILE_EXAMPLE } from './store.js';
 import { checkProfile, describeProfile } from './profile.js';
@@ -135,7 +137,7 @@ export async function applyLocally(url, { say, ask, model, url: at, harness: h =
     if (r.problems.length) return say('Saved. Fix the lines above, then run this again.');
   }
 
-  let v = await h.open(url); let searched = !m;
+  let v = await openJob(h, url); let searched = !m;
   for (;;) {
     if (['unknown', 'job'].includes(v.state) && !searched) {
       searched = true; say(`OpenSubmit doesn't know this site, so ${m.model} will look for the form.`);
@@ -158,7 +160,7 @@ export async function applyLocally(url, { say, ask, model, url: at, harness: h =
     } else if (h.log?.rec.documents?.resume) h.tailors = true; // made for this job in an earlier run
     await fillPage(m, h, say, ask, earlier);
     const before = v.page;
-    v = await h.next();
+    v = await nextLearned(h);
     if (v.state === 'form' && v.errors_on_page && v.page === before) {
       say(`The site did not accept this page:\n- ${v.errors_on_page.join('\n- ')}`);
       if (away) return;
@@ -180,24 +182,25 @@ export async function applyLocally(url, { say, ask, model, url: at, harness: h =
 }
 
 export async function fillPage(m, h, say, ask, earlier = {}) {
-  const auto = await h.autofill();
+  const auto = await autofillLearned(h);
   if (auto.filled?.length) say(`✓ Filled ${auto.filled.length} from your profile`);
   for (const p of auto.problems || []) say(`  Left blank: ${p.id || ''} ${p.why}`);
-  const profile = loadProfile();
+  const known = facts();
+  const profile = { ...loadProfile(), ...(known.length ? { the_person_also_said: known } : {}) };
   const tried = new Set((auto.problems || []).map((p) => p.id));
 
-  const v = await h.questions();
+  const v = await withLearned(h, await h.questions());
   const open = v.questions.filter((q) => !q.value && !tried.has(q.id) && q.type !== 'file' && !/^(Work Experience|Education)\b.* \/ /.test(q.id));
   const forAi = open.filter((q) => !q.ask_user);
   const before = earlier[v.page || 'form'] || {};
   let answers = Object.fromEntries(forAi.filter((q) => (before[q.id] ?? q.answer_used_before) !== undefined).map((q) => [q.id, before[q.id] ?? q.answer_used_before]));
   const fresh = forAi.filter((q) => !(q.id in answers));
-  if (m && fresh.length) { say(`Asking ${m.model} about ${fresh.length} question${fresh.length > 1 ? 's' : ''}...`); answers = { ...answers, ...(await answerQuestions(m, fresh, profile, v.job)) }; }
+  if (m && fresh.length) { say(`Asking ${m.model} about ${fresh.length} question${fresh.length > 1 ? 's' : ''}...`); answers = { ...answers, ...Object.fromEntries(Object.entries(await answerQuestions(m, fresh, profile, v.job)).filter(([id, a]) => !needsProof(id, a))) }; }
 
   const said = [];
   const put = async (some) => {
     const byId = Object.fromEntries(v.questions.map((q) => [q.id, q]));
-    return h.fill(Object.fromEntries(Object.entries(some).map(([id, a]) => [id, Array.isArray(a) ? a : value(byId[id], a)])), { confirmed: said });
+    return fillLearned(h, Object.fromEntries(Object.entries(some).map(([id, a]) => [id, Array.isArray(a) ? a : value(byId[id], a)])), said);
   };
   let ids = Object.keys(answers);
   if (ids.length) {
@@ -215,7 +218,7 @@ export async function fillPage(m, h, say, ask, earlier = {}) {
   const choices = Object.fromEntries(r.problems.filter((p) => p.options?.length).map((p) => [p.id, p.options]));
   for (const p of r.problems) if (!p.options?.length) say(`  Left blank: ${p.id}: ${p.why}`);
 
-  ids = (await h.questions()).questions.filter((q) => !q.value && (q.ask_user || choices[q.id] || (q.required && !tried.has(q.id)) || r.still_needed.includes(q.id)) && q.type !== 'file');
+  ids = (await withLearned(h, await h.questions())).questions.filter((q) => !q.value && (q.ask_user || choices[q.id] || (q.required && !tried.has(q.id)) || r.still_needed.includes(q.id)) && q.type !== 'file');
   if (ids.length) say('\nThese are yours to answer. Press Enter to leave one blank.');
   for (const q of ids) {
     let options = q.options || choices[q.id];

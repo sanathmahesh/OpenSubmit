@@ -121,5 +121,5 @@ export function notify(text) {
   const t = text.replace(/[\r\n]+/g, ' ');
   if (process.platform === 'darwin') return call('osascript', ['-e', 'on run a', '-e', 'display notification (item 1 of a) with title "OpenSubmit"', '-e', 'end run', t]).ok;
   if (process.platform !== 'win32') return call('notify-send', ['--', 'OpenSubmit', t]).ok;
-  return call('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(8000, 'OpenSubmit', '${t.replace(/['\u2018\u2019]/g, "''")}', 'Info'); Start-Sleep 8; $n.Dispose()`]).ok;
+  return call('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; $n.ShowBalloonTip(8000, 'OpenSubmit', '${t.replace(/['\u2018-\u201b]/g, "''")}', 'Info'); Start-Sleep 8; $n.Dispose()`]).ok;
 }

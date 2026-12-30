@@ -16,7 +16,7 @@ test('an AI can drive it the way Claude Code or Codex would', async () => {
   const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
   try {
     const names = (await client.listTools()).tools.map((t) => t.name);
-    for (const n of ['open_job', 'get_questions', 'autofill', 'fill_answers', 'next_page', 'look_at_page', 'page_action', 'submit', 'confirm_submitted', 'get_profile', 'save_profile', 'get_log', 'save_search', 'find_jobs', 'get_jobs', 'linkedin_alerts', 'add_jobs', 'next_job', 'finish_job']) assert.ok(names.includes(n), n);
+    for (const n of ['open_job', 'get_questions', 'autofill', 'fill_answers', 'next_page', 'look_at_page', 'page_action', 'submit', 'confirm_submitted', 'get_profile', 'save_profile', 'get_log', 'save_search', 'find_jobs', 'get_jobs', 'linkedin_alerts', 'add_jobs', 'next_job', 'ask_later', 'save_answers', 'finish_job']) assert.ok(names.includes(n), n);
     assert.ok((await call('get_profile')).empty);
     const shown = await call('save_profile', { profile: { first_name: 'Asha', last_name: 'Rao', email: 'a@example.com', phone: '4125550100' } });
     assert.equal(shown.saved, false); assert.match(shown.show_user, /Asha Rao/); assert.ok((await call('get_profile')).empty);

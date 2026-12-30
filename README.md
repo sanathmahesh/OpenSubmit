@@ -59,6 +59,16 @@ OpenSubmit has special support for Workday, Greenhouse, Lever, Ashby and Workabl
 
 The limits stay the same there, because code checks every step. The AI can't press anything that may send the application, type a password, answer a visa, salary or personal question for you, or follow a link out of a form you've started. If it isn't clear what a button does, it's left to you. So expect to help a little more often on these sites.
 
+### When a job needs something your resume doesn't say
+
+If a form asks, for example, for an RN license, OpenSubmit asks you once and keeps your answer for every later job. While it waits, that job is set aside and your AI carries on with others. When you answer, it goes back to the job and fills the form in again.
+
+Your AI can't claim a license or certificate that neither your profile nor you have mentioned. Answers about visas, pay and terms are used for that one job only. Run `~/.opensubmit/opensubmit facts` to see what it has kept, and `facts --forget "the question"` to remove one.
+
+### It gets faster on sites it has seen
+
+When your AI finds its way through a new site, OpenSubmit keeps the steps that worked and does them itself next time. It keeps scrambled fingerprints of button and question names, never the words on the page and never your answers. If the site has changed, your AI takes over again.
+
 ### With a model on your own computer
 
 Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp with a model loaded, then run:
@@ -147,6 +157,8 @@ Everything is in one folder on your computer, `.opensubmit` in your home folder:
 | --- | --- |
 | Your profile | `profile.json` |
 | Answers to ordinary questions, so you aren't asked twice | `answers.json` |
+| What you told it that isn't in your resume, and questions still waiting for you | `jobs/facts.json`, `jobs/questions.json` |
+| The steps that worked on each site | `jobs/learned.json` |
 | Your visa, salary and personal answers. Change them with `~/.opensubmit/opensubmit answers` | `standing.json` |
 | Every application: questions, answers, who answered, and a picture | `applications/` |
 | Chrome's sign-ins for job sites | `browser/` |
