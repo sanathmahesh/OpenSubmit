@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import { loadConfig, loadProfile, loadAccounts, saveAccounts } from './store.js';
 import { findSignIn } from './signin.js';
+import { Mailbox, confirmCode, confirmLink } from './mail.js';
 
 const SERVICE = 'OpenSubmit';
 
@@ -41,7 +42,7 @@ export function makePassword(length = 24) {
 }
 
 export class Accounts {
-  constructor(vault = keychain) { this.vault = vault; }
+  constructor(vault = keychain, mail = new Mailbox(vault)) { this.vault = vault; this.mail = mail; }
   list() { return loadAccounts(); }
   note(site, more) { const all = loadAccounts(); all[site] = { ...all[site], ...more }; saveAccounts(all); }
   async save(site, email, password, status) {
@@ -51,7 +52,8 @@ export class Accounts {
   }
   async forget(site) { await this.vault.remove(site); const all = loadAccounts(); delete all[site]; saveAccounts(all); }
 
-  // Returns { done: true } once past the sign-in, or { why } when the person has to take over.
+  // Returns { done: true } once past the sign-in, { why } when the person has to take over,
+  // or { again: true } when an emailed link was opened, so the job has to be opened once more.
   async signIn(page) {
     const site = accountSite(page.url());
     if (!site) return { why: 'OpenSubmit only signs in by itself on Workday' };
@@ -59,19 +61,29 @@ export class Accounts {
     if (/pw:|\*/.test(process.env.DEBUG || '')) return { why: 'debug logging is on, and it would print the password' };
     const known = loadAccounts()[site];
     if (known?.status === 'failed') return { why: `the saved login for ${site} was refused before, so it was not tried again. The user can fix it with "opensubmit accounts save <job link>"` };
-    const email = known?.email || loadConfig().login_email || loadProfile()?.email;
+    const email = known?.email || this.mail.address() || loadConfig().login_email || loadProfile()?.email;
     if (!email) return { why: 'the profile has no email address yet' };
     let password = known ? await this.vault.get(site) : null;
     if (known && !password) return { why: `the password for ${site} is no longer in this computer's keychain` };
 
-    const did = { in: false, up: false };
+    const did = { in: false, up: false, code: false };
+    let since = Date.now();
     for (let i = 0; i < 8; i++) {
       const s = await this.look(page);
       if (!s) { if (password) this.note(site, { status: 'active' }); return { done: true }; }
       if (!s.main || accountSite(page.url()) !== site) return { why: 'the sign-in moved to a different site' };
       if (s.captcha) return { why: 'there is a CAPTCHA' };
-      if (s.step === 'code') return { why: 'the site wants a one-time code' };
-      if (s.step === 'verify_email') return { why: 'the site emailed a link the user has to open first', pending: true };
+      if (s.step === 'code') {
+        const no = (more) => ({ why: `the site wants a one-time code${more ? `, and ${more}` : ''}` });
+        if (did.code) return no('the emailed one did not work');
+        did.code = true;
+        const m = await this.mail.wait({ email, since, read: (mail) => confirmCode(mail, site) });
+        if (!m.got) return no(m.why);
+        const typed = await this.typeCode(page, site, m.got);
+        if (typed !== true) return no(typed);
+        await this.change(page, s); continue;
+      }
+      if (s.step === 'verify_email') return this.openLink(page, site, email, did.up || did.in ? since : since - 9e5, 'the site emailed a link the user has to open first');
       if (s.step === 'choose' || s.step === 'other') {
         if (!(await this.click(page, 'SignInWithEmailButton'))) return { why: 'the sign-in page has no email option' };
         await this.change(page, s); continue;
@@ -89,15 +101,44 @@ export class Accounts {
         try { await this.save(site, email, password, 'pending'); } catch { return { why: 'this computer has no keychain OpenSubmit can use, so it will not make a password' }; }
       }
       did[signUp ? 'up' : 'in'] = true;
+      since = Date.now();
       const sent = await this.send(page, site, signUp, email, password);
       if (sent !== true) return { why: sent };
       const after = await this.change(page, s);
       if (!after) continue;
-      if (after.problem === 'unverified') return { why: 'the site wants the user to verify their email first', pending: true };
+      if (after.problem === 'unverified') return this.openLink(page, site, email, since - 9e5, 'the site wants the user to verify their email first');
       if (signUp && after.problem === 'exists') return this.refused(site, 'exists');
       if (after.step === s.step && !(known?.status === 'pending' && !signUp && after.problem === 'rejected')) return this.refused(site, after.problem);
     }
     return { why: 'the sign-in kept going in circles' };
+  }
+  async openLink(page, site, email, since, why) {
+    const m = await this.mail.wait({ email, since, read: (mail) => confirmLink(mail, site, accountSite) });
+    if (!m.got) return { why: `${why}${m.why ? ` (${m.why})` : ''}`, pending: true };
+    // The link is a key to the account, so an error that quotes it is dropped.
+    try { await page.goto(m.got, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(3000); } catch { return { why: 'the emailed link would not open', pending: true }; }
+    return { again: true };
+  }
+  // Types a code only on a page that asks for nothing else, so the button next to it can't be the one that sends an application.
+  async typeCode(page, site, code) {
+    try {
+      const h = await page.evaluateHandle(() => {
+        const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden'; };
+        const boxes = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select')].filter(shown);
+        const digits = boxes.every((b) => b.maxLength === 1);
+        if (!boxes.length || (boxes.length > 1 && !digits)) return null;
+        const buttons = [...document.querySelectorAll('button')].filter((b) => shown(b) && /^(verify|submit|continue|confirm|next|sign in)( code)?$/i.test(b.innerText.trim()));
+        return buttons.length === 1 ? { box: boxes[0], n: digits ? boxes.length : 0, button: buttons[0].parentElement.querySelector(':scope > [data-automation-id="click_filter"]') || buttons[0] } : null;
+      });
+      const box = (await h.getProperty('box').catch(() => null))?.asElement(); const button = box && (await h.getProperty('button')).asElement();
+      if (!box) return 'the page is not laid out in a way OpenSubmit knows';
+      const n = await (await h.getProperty('n')).jsonValue();
+      if (n && n !== code.length) return 'the emailed one has a different length';
+      if (accountSite(page.url()) !== site) return 'the page moved to a different site';
+      if (n) { await box.click({ timeout: 10000 }); await page.keyboard.type(code); } else await box.fill(code, { timeout: 10000 });
+      if (await button.isVisible().catch(() => false)) await button.click({ timeout: 10000 }).catch(() => {}); // some pages go on by themselves after the last digit
+      return true;
+    } catch { return 'the page changed while it was being filled'; }
   }
   refused(site, problem) {
     if (problem === 'exists') { this.note(site, { status: 'failed' }); return { why: `there is already an account on ${site} with this email, made outside OpenSubmit. The user can sign in themselves, or save its password with "opensubmit accounts save <job link>"` }; }

@@ -100,7 +100,7 @@ export const sendsIt = (el, { final, next }) => {
 const LOOK = 'OpenSubmit does not know this page, so find the way yourself: call look_at_page, then page_action to click towards the application form. If you get stuck, ask the user to look at the Chrome window.';
 
 export class Harness {
-  constructor({ vault } = {}) { this.accounts = new Accounts(vault); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.reset(); }
+  constructor({ vault, mail } = {}) { this.accounts = new Accounts(vault, mail); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.reset(); }
   // lists: choices seen in an opened list that made the question the person's. started: something was already filled.
   reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.popup = null; }
 
@@ -244,7 +244,14 @@ export class Harness {
     return s;
   }
   async passSignIn(s) {
-    const r = await this.accounts.signIn(this.page);
+    let r = await this.accounts.signIn(this.page);
+    if (r.again) { // the emailed link is done, so start from the job and sign in
+      await this.page.goto(this.url, { waitUntil: 'domcontentloaded' });
+      const now = await this.reachForm(await this.settle());
+      if (now.kind !== 'login') return now;
+      r = await this.accounts.signIn(this.page);
+      if (r.again) r = { why: 'the site keeps asking to verify the email' };
+    }
     if (!r.done) { this.signInWhy = r.why; return this.scan(); }
     this.signInWhy = null; this.log?.event('signed in');
     return this.backToJob(await this.landed());
@@ -280,7 +287,7 @@ export class Harness {
   signInHelp(s) {
     const what = { sign_up: 'make an account', code: 'type the one-time code', verify_email: 'open the link the site emailed them' }[s.signin?.step] || 'sign in';
     const warn = s.signin && signInWarning(s.url, this.url);
-    return `${this.signInWhy ? `OpenSubmit could not sign in by itself: ${this.signInWhy}. ` : ''}Ask the user to ${what} in the open Chrome window, on ${s.signin?.site || 'the company site'}.${warn ? ` Tell the user this warning first: ${warn}` : ''} Then call get_questions, which waits for them and carries on. Never ask for their password or a code.`;
+    return `${this.signInWhy ? `OpenSubmit could not sign in by itself: ${this.signInWhy}. ` : ''}Ask the user to ${what} in the open Chrome window, on ${s.signin?.site || 'the company site'}.${warn ? ` Tell the user this warning first: ${warn}` : ''} Then call get_questions, which waits for them and carries on. Working through a batch and the user is not here? Call finish_job with "needs_user" and this reason, then next_job. Never ask for their password or a code.`;
   }
 
   // What the AI sees: the questions, nothing else.

@@ -166,6 +166,7 @@ export async function setup(say, ask) {
 
   if (ask) await askStanding(say, ask);
   if (ask && !loadConfig().auto_login) await (await import('./accounts-cli.js')).askAutoLogin(say, ask);
+  if (ask && loadConfig().auto_login && !loadConfig().asked_email_codes) await (await import('./accounts-cli.js')).askEmailCodes(say, ask);
 
   say(`\n${ready ? 'Ready.' : 'Almost ready. Fix the ✗ lines above.'} What to do next:`);
   if (works) {

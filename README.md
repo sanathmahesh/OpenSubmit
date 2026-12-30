@@ -51,7 +51,7 @@ Open a new terminal, start `claude` or `codex`, and say:
 1. **"Set up my OpenSubmit profile from my resume."** It shows you what it found and points out anything that isn't in your resume. Nothing is saved until you say it's right.
 2. **"Use OpenSubmit to apply to this job: (link)"**
 
-Visa, salary and personal questions use the answers you gave during setup. If a form asks something those don't clearly cover, it stops and asks you. If the company uses Workday and wants an account, OpenSubmit can make it and sign in for you, if you say yes during setup. On other sites you sign in yourself in the Chrome window.
+Visa, salary and personal questions use the answers you gave during setup. If a form asks something those don't clearly cover, it stops and asks you. If the company uses Workday and wants an account, OpenSubmit can make it and sign in for you, if you say yes during setup. Setup also asks how to handle the codes some companies email: read them from a separate Gmail you use for applications, read them from your normal Gmail, or leave them to you. On other sites you sign in yourself in the Chrome window.
 
 ### On a site it doesn't know
 
@@ -95,7 +95,7 @@ The job readers and the employer list come from [career-ops](https://github.com/
 
 - **Press Submit**, unless you switch that on. Only you can: run `~/.opensubmit/opensubmit auto-submit on` in a terminal and type `yes`. Even then it stops if anything is blank, wrong or needs you.
 - **Show a password to your AI.** Each Workday account gets its own random password, kept in your computer's keychain and typed only on that company's site.
-- **Ask for a sign-in code.** Those, and CAPTCHAs, are yours to do.
+- **Read your mail without being told to.** Emailed codes are yours to enter unless you connect an inbox. Then it is opened read-only while a sign-in waits, and your AI never sees any of it.
 - **Get past a CAPTCHA.** It hands it to you.
 - **Make up an answer** on visas, background checks, salary, relocation, gender, race, disability or veteran status. It only reuses what you typed yourself, when the question clearly matches. It always asks you about consent and terms.
 - **Pick something "close enough"** when a list doesn't have the right choice. It leaves the box blank and tells you.
