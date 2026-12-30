@@ -117,11 +117,11 @@ test('invisible characters are dropped, and the box can still be filled', async 
 });
 test('absurdly long text is shortened, and look-alikes still land in the right place', async () => {
   const long = 'word '.repeat(1000); const mid = (x) => `${'a'.repeat(300)}${x}${'b'.repeat(300)}`;
-  const s = await scan(`<h2>${long}</h2><p><label>${mid(1)}<input id=a></label></p><p><label>${mid(2)}<input id=b></label></p><p><label for=x>Pick</label><select id=x><option>${mid(1)}<option>${mid(2)}</select></p><div role=alert>Error ${long}</div>`);
+  const s = await scan(`<h2>${long}</h2><p><label>${mid(1)}<input id=a></label></p><p><label>${mid(2)}<input id=b></label></p><p><label for=x>Team</label><select id=x><option>${mid(1)}<option>${mid(2)}</select></p><div role=alert>Error ${long}</div>`);
   const [, a, b, pick] = s.fields;
   assert.ok(a.label.length <= 500 && s.errors[0].length <= 300 && pick.options.every((o) => o.length < 210));
   assert.notEqual(a.id, b.id); assert.notEqual(pick.options[0], pick.options[1]);
-  const r = await h.fill({ [b.id]: 'second', Pick: pick.options[1] });
+  const r = await h.fill({ [b.id]: 'second', Team: pick.options[1] }, { confirmed: [b.id] });
   assert.deepEqual(r.problems, []);
   assert.deepEqual(await h.page.evaluate(() => [document.getElementById('a').value, document.getElementById('b').value, document.getElementById('x').selectedIndex]), ['', 'second', 1]);
 });

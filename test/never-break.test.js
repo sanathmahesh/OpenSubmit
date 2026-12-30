@@ -109,8 +109,8 @@ test('stops when a CAPTCHA shows up halfway', async () => {
 });
 
 test('a vague list about a personal subject goes to the person and is never saved', async () => {
-  await form('', `window.__m = document.querySelector('main'); __m.append(drop('Please select', 0, ${JSON.stringify(VET)}), search('Choose', 0, ${JSON.stringify(VET)}))`);
-  for (const id of ['Please select', 'Choose']) {
+  await form('', `window.__m = document.querySelector('main'); __m.append(drop('Current status', 0, ${JSON.stringify(VET)}), search('Your background', 0, ${JSON.stringify(VET)}))`);
+  for (const id of ['Current status', 'Your background']) {
     const r = await h.fill({ [id]: VET[0] });
     assert.deepEqual([r.ask_user, r.filled, await value(id)], [[id], [], '']);
     const q = (await h.questions()).questions.find((x) => x.id === id);
@@ -125,12 +125,12 @@ test('a vague list about a personal subject goes to the person and is never save
   assert.doesNotMatch(disk(), /veteran/);
 });
 test('a list whose choices only show after typing is caught too, and cleared', async () => {
-  await form('', `const s = search('Choose', 0, ${JSON.stringify(VET)}); s.querySelector('input').onclick = null; document.querySelector('main').append(s)`);
-  const r = await h.fill({ Choose: VET[1] });
-  assert.deepEqual(r.ask_user, ['Choose']); assert.equal(await value('Choose'), '');
+  await form('', `const s = search('Your background', 0, ${JSON.stringify(VET)}); s.querySelector('input').onclick = null; document.querySelector('main').append(s)`);
+  const r = await h.fill({ 'Your background': VET[1] });
+  assert.deepEqual(r.ask_user, ['Your background']); assert.equal(await value('Your background'), '');
 });
 test('a personal choice the person made is hidden from the AI and the log', async () => {
-  await form('', `const d = drop('Please select', 0, ${JSON.stringify(VET)}); d.querySelector('button').textContent = 'I am a veteran'; document.querySelector('main').append(d, el('<label><input type=checkbox checked> I have a disability</label>'), el('<label><input type=checkbox> I am a protected veteran</label>'))`);
+  await form('', `const d = drop('Current status', 0, ${JSON.stringify(VET)}); d.querySelector('button').textContent = 'I am a veteran'; document.querySelector('main').append(d, el('<label><input type=checkbox checked> I have a disability</label>'), el('<label><input type=checkbox> I am a protected veteran</label>'))`);
   assert.doesNotMatch(JSON.stringify((await h.questions()).questions[0]), /veteran/);
   h.keep(await h.scan());
   const p = Object.values(h.log.rec.pages).flat(); assert.equal(p[0].answer, '[answered, not saved]');

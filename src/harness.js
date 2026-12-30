@@ -132,9 +132,22 @@ export class Harness {
     for (let i = 0; i < 120; i++) { // real Workday pages can take a while
       await this.page.waitForTimeout(250);
       const s = await this.scan().catch(() => null);
-      if (s && s.kind !== 'unknown' && (!before || s.kind !== before.kind || s.step !== before.step || s.url !== before.url || s.errors.length)) { await this.page.waitForTimeout(300); return this.scan(); }
+      if (s && s.kind !== 'unknown' && (!before || s.kind !== before.kind || s.step !== before.step || s.url !== before.url || s.errors.length)) return this.still();
     }
     return this.scan();
+  }
+  // The page moved on. Now wait until its questions stop changing and nothing says "Loading", up to 15 seconds.
+  async still() {
+    let last = ''; let calm = 0; let s;
+    for (let i = 0; i < 50; i++) {
+      await this.page.waitForTimeout(300);
+      s = await this.scan().catch(() => null);
+      const now = s && JSON.stringify([s.kind, s.step, s.fields.map((f) => f.id)]);
+      calm = s && now === last && !s.loading ? calm + 1 : 0;
+      if (calm >= 2) return s;
+      last = now;
+    }
+    return s || this.scan();
   }
   async press(text, section) {
     if (/submit/i.test(text)) throw new Error('press() never clicks a Submit button');
@@ -234,7 +247,7 @@ export class Harness {
     } else if (f.type === 'date') {
       const parts = String(value).split(/[/-]/); const want = f.format.split('/');
       if (parts.length !== want.length || parts.some((p, i) => !/^\d+$/.test(p) || p.length > want[i].length)) return { ok: false, why: `write the date as ${f.format}` };
-      for (let i = 0; i < want.length; i++) { await at(`part-${i}`).click(); await this.page.keyboard.type(parts[i].padStart(want[i].length, '0')); }
+      for (let i = 0; i < want.length; i++) { await at(`part-${i}`).focus(); await this.page.keyboard.type(parts[i].padStart(want[i].length, '0')); }
     } else if (f.type === 'choice' || f.type === 'choices' || f.type === 'checkbox') {
       const list = f.type === 'checkbox' ? [] : (Array.isArray(value) ? value : [value]);
       const targets = f.type === 'checkbox' ? ['field'] : list.map((v) => f.options.indexOf(pick(v, f.options))).map((i) => (i < 0 ? null : `opt-${i}`));
@@ -261,12 +274,15 @@ export class Harness {
     const now = async () => ((await this.read(f.id))?.value || '').split('; ').filter(Boolean);
     const undo = async (keep) => {
       for (let i = 0; i < 30 && (await now()).length > keep; i++) {
-        await this.scan({ mark: f.id }); await at('field').click(); await at('field').fill(''); await this.page.keyboard.press('Backspace'); await this.page.waitForTimeout(150);
+        await this.scan({ mark: f.id });
+        if (await at('remove').count()) await at('remove').click();
+        else { await this.openSearch(at); await at('field').fill(''); await this.page.keyboard.press('Backspace'); }
+        await this.page.waitForTimeout(250);
       }
       await this.closeLists();
     };
     // Look at the list before touching what is already there.
-    await at('field').click(); await this.page.waitForTimeout(150);
+    await this.openSearch(at); await this.page.waitForTimeout(150);
     const first = await this.page.evaluate(openOptions);
     await this.closeLists();
     if (this.mustAsk(f, first)) return { ask: true };
@@ -283,9 +299,13 @@ export class Harness {
     if (!Array.isArray(value)) return { ok, ...why };
     return { ok: picked.length > 0, picked, left_out: missed.map((m) => ({ value: m.value, why: m.why, options: m.options })), ...(picked.length ? {} : why) };
   }
+  async openSearch(at) {
+    const b = await at('field').boundingBox();
+    if (b && b.width > 4 && b.height > 4) await at('field').click(); else { await at('box').click(); await at('field').focus(); }
+  }
   async searchOne(f, value, at, now, undo, had) {
     const steps = value.split(' > ');
-    await this.scan({ mark: f.id }); await at('field').click();
+    await this.scan({ mark: f.id }); await this.openSearch(at);
     let options = []; let o;
     for (let i = 0; i < steps.length; i++) {
       if (i === steps.length - 1) {
@@ -305,7 +325,7 @@ export class Harness {
       for (let t = 0; !o && t < 6; t++) { await this.page.waitForTimeout(250); options = await this.page.evaluate(openOptions); o = pick(steps[i], options); }
       if (this.mustAsk(f, options)) return { ask: true };
       if (!o) {
-        await this.scan({ mark: f.id }); await at('field').fill(''); await this.closeLists();
+        await this.scan({ mark: f.id }); await at('field').fill('', { force: true }); await this.closeLists();
         if ((await now()).length > had) await undo(had);
         return { ok: false, why: 'not on this site\'s list', options: closest(steps[i], options), ...(steps.length === 1 ? { tip: 'If the right choice is inside a group, write it as "Group > Choice". If nothing fits, leave it blank.' } : {}) };
       }
@@ -335,13 +355,17 @@ export class Harness {
       for (const [id, value] of Object.entries(answers)) {
         const f = s.fields.find((x) => x.id === id);
         if (!f) { out.problems.push({ id, why: 'no question with this id on the page' }); continue; }
-        if (value === '' || value == null) continue;
+        if (value === '' || value == null) {
+          // Leaving an optional box blank on purpose settles it, so it no longer holds up Submit.
+          if (!f.value && !f.required && this.trouble[id]) { delete this.trouble[id]; delete this.wanted[id]; this.log?.event('left blank on purpose', id); }
+          continue;
+        }
         const said = confirmed.includes(id) || (retry && this.confirmed.has(id));
         if (needsPerson(f) && !said) { out.ask_user.push(id); continue; }
         let r;
         try { r = await this.fillOne(id, value, said); } catch (e) { r = { ok: false, why: e.message.split('\n')[0] }; }
         if (r.ask) { delete this.wanted[id]; out.ask_user.push(id); continue; }
-        if (!r.ok) { this.trouble[id] = r.why; out.problems.push({ id, ...r, ok: undefined }); continue; }
+        if (!r.ok) { this.trouble[id] = r.why; out.problems.push({ id, ...r, ok: undefined, ...(f.required ? {} : { optional: 'if nothing fits, answer it with "" to leave it blank' }) }); continue; }
         if (r.left_out) out.problems.push({ id, why: 'some answers have no exact match on this site\'s list, so they were left out', left_out: r.left_out });
         this.wanted[id] = { value, type: f.type, picked: r.picked }; if (!retry) this.who[id] = confirmed.includes(id) ? 'you' : by;
         if (confirmed.includes(id)) this.confirmed.add(id);
@@ -351,7 +375,7 @@ export class Harness {
     const after = await this.scan();
     for (const [id, w] of Object.entries(this.wanted)) {
       const f = after.fields.find((x) => x.id === id);
-      if (!f) continue;
+      if (!f) { if (id in answers) { this.trouble[id] = 'gone'; out.problems.push({ id, why: 'the question disappeared after filling, so it could not be checked' }); } continue; }
       const last = shouldSay(w);
       const good = matches(f, w);
       if (good) { delete this.trouble[id]; if (id in answers) { out.filled.push(id); if (this.who[id] === 'your AI') rememberAnswer(f, w.value); } } else {
