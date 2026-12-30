@@ -15,9 +15,10 @@ const readPage = () => {
   let ld = null;
   for (const s of document.querySelectorAll('script[type="application/ld+json"]')) { try { const all = [JSON.parse(s.textContent)].flat().flatMap((j) => j['@graph'] || j); ld ||= all.find((j) => j && j['@type'] === 'JobPosting'); } catch { /* not ours to fix */ } }
   const plain = (h) => { const d = new DOMParser().parseFromString(String(h || ''), 'text/html'); d.querySelectorAll('br,p,li,div,h1,h2,h3,h4').forEach((e) => e.append('\n')); return d.body.textContent; };
+  const firm = (v) => (typeof v === 'string' ? v : v && typeof v === 'object' ? firm(v.name ?? v[0]) : ''); // some sites leave the name out, or nest it
   let told = plain(ld?.description); if (/<\w+/.test(told)) told = plain(told);
   const seen = (document.querySelector('main, [role=main], article') || document.body)?.innerText || '';
-  return { company: String(ld?.hiringOrganization?.name || ld?.hiringOrganization || ''), text: told.length > 200 ? told : seen };
+  return { company: firm(ld?.hiringOrganization), text: told.length > 200 ? told : seen };
 };
 const tidy = (s, n) => String(s || '').replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\n' ? c : ' ')).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, n);
 export async function readPosting(page) {

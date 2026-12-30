@@ -150,3 +150,16 @@ test('switched off, the form gets the resume from the profile', async () => {
   assert.ok((await h.autofill()).filled.some((i) => /resume/i.test(i)));
   store.saveConfig({ tailoring: 'full' });
 });
+
+test("a job post that leaves the company's name out gives no company, not nonsense", async () => {
+  const { readPosting } = await import('../src/tailor/documents.js');
+  const { chromium } = await import('playwright-core');
+  const b = await chromium.launch(process.env.OPENSUBMIT_CHROME ? { executablePath: process.env.OPENSUBMIT_CHROME } : { channel: 'chrome' });
+  try {
+    const p = await b.newPage();
+    for (const [org, want] of [[{ name: '' }, ''], [{ name: 'Globex' }, 'Globex'], ['Globex', 'Globex'], [[{ name: 'Globex' }], 'Globex'], [null, '']]) {
+      await p.setContent(`<script type="application/ld+json">${JSON.stringify({ '@type': 'JobPosting', hiringOrganization: org })}</script><p>Hi</p>`);
+      assert.equal((await readPosting(p)).company, want);
+    }
+  } finally { await b.close(); }
+});
