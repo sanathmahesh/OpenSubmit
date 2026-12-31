@@ -102,7 +102,10 @@ Tell your AI what you want in your own words, for any kind of work: "Night shift
 With only a model on your own computer, there is no web search. Run `opensubmit search "warehouse work near Tulsa, OK, $18 an hour or more"`, then `find`, then `judge`.
 
 - The first full search takes hours. It carries on where it stopped, and reads each board at most once a day.
-- Every job gets a score from 0 to 100. Batches take jobs at 70 or above, 10 a day at most. Change both with `search --match_threshold 80 --daily_cap 5`.
+- Every job gets a score from 0 to 100, and it applies to every one at 70 or above. There is no limit on how many it applies to, in a day or at one company, though your AI plan may have limits of its own.
+- To reach further, use `search --stretch some` (from 55, and one level up) or `--stretch far` (from 40, and one level up or down). Whatever you ruled out stays out, and your AI is told to give 0 to a job that needs a license or degree you don't have.
+- If you want a limit, set one: `search --daily_cap 20 --company_cap 3`. Take it off again with `--daily_cap none`.
+- The same job goes out once, even if it is listed in several places.
 - Adzuna (every kind of work, 19 countries) and USAJOBS (US government) need a free key in your name. Add one with `opensubmit source`.
 - Some employers block automated reading. OpenSubmit doesn't work around that: it tells your AI, which looks for their openings on the web instead.
 - It always lists the sources that failed or that it can't read, so you know what's missing.

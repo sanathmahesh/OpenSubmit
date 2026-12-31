@@ -4,8 +4,8 @@ import { jobKey, loadConfig } from '../store.js';
 import { everyApplication } from '../tracker/data.js';
 import { change, read } from './files.js';
 import { company, sameTitle } from './match.js';
-import { fillIn, ranked } from './find.js';
-import { need } from './search.js';
+import { fillIn, placesMeet, ranked } from './find.js';
+import { cutoff, need } from './search.js';
 import { doneWaiting, jobAnswers, openQuestions } from '../facts.js';
 import { neverOpen } from './sources.js';
 
@@ -23,16 +23,16 @@ const truth = (entry, apps) => { const a = apps.get(entry.key); return a && ['su
 export function batchStatus({ now = Date.now(), search = need() } = {}) {
   const apps = applications(); const queue = Object.entries(read('queue.json', {})).map(([id, q]) => ({ id, ...q, state: truth(q, apps) }));
   const today = queue.filter((q) => COUNTS.has(q.state) && day(q.at) === day(now));
-  return { queue, apps, used: today.length, left: Math.max(0, search.daily_cap - today.length) };
+  return { queue, apps, used: today.length, left: search.daily_cap ? Math.max(0, search.daily_cap - today.length) : null }; // null is no limit
 }
 
 function picks(search, { queue, apps }, now) {
   const done = new Set(queue.map((q) => q.id));
-  const sent = [...queue.filter((q) => HELD.has(q.state)), ...[...apps.values()].filter((a) => !queue.some((q) => q.key === a.key)).map((a) => ({ title: a.job, company: a.company || '', at: Date.parse(a.started) }))];
-  return ranked({ search, now }).filter((j) => j.score >= search.match_threshold && j.direct && !neverOpen(j.url) && !done.has(j.id) && !(j.urls || [j.url]).some((u) => apps.has(key(u))))
-    // The same job title at one company goes out once, even if it is listed in five cities.
-    .filter((j) => !sent.some((q) => q.company && company(q.company) === company(j.company) && sameTitle(q.title, j.title)))
-    .filter((j) => sent.filter((q) => q.company && company(q.company) === company(j.company) && now - q.at < 30 * DAY).length < search.company_cap);
+  const sent = [...queue.filter((q) => HELD.has(q.state)), ...[...apps.values()].filter((a) => !queue.some((q) => q.key === a.key)).map((a) => ({ title: a.job, company: a.company || '', place: '', at: Date.parse(a.started) }))];
+  return ranked({ search, now }).filter((j) => j.score >= cutoff(search) && j.direct && !neverOpen(j.url) && !done.has(j.id) && !(j.urls || [j.url]).some((u) => apps.has(key(u))))
+    // One job goes out once. The same title in another city is another job; with no city to tell them apart, it counts as the same.
+    .filter((j) => !sent.some((q) => q.company && company(q.company) === company(j.company) && sameTitle(q.title, j.title) && placesMeet(q.place, j.location)))
+    .filter((j) => !search.company_cap || sent.filter((q) => q.company && company(q.company) === company(j.company) && now - q.at < 30 * DAY).length < search.company_cap);
 }
 
 // Every answer also says what is still waiting for the person, so all of it can be asked in one message.
@@ -44,14 +44,14 @@ async function pickNext({ now = Date.now(), opener } = {}) {
   const search = need(); const st = batchStatus({ now, search });
   const open = st.queue.find((q) => q.state === 'taken');
   if (open) return { state: 'unfinished', job: { id: open.id, title: open.title, company: open.company, url: open.url }, message: 'This one was started and never finished. Open it with open_job, or close it with finish_job.' };
-  if (!st.left) return { state: 'done_for_today', used: st.used, message: `The daily cap of ${search.daily_cap} is reached. Stop here. Raise it only if the user asks.` };
+  if (st.left === 0) return { state: 'done_for_today', used: st.used, message: `The daily cap of ${search.daily_cap} is reached. Stop here. Change it only if the user asks.` };
   // Jobs the person has answered for go first.
   for (const w of st.queue.filter((q) => q.state === 'waiting')) {
     const a = jobAnswers(w.url);
     if (a.open) continue;
     const took = change('queue.json', {}, (q) => { if (q[w.id]?.state !== 'waiting') return false; Object.assign(q[w.id], { state: 'taken', at: now }); return true; });
     if (!took) continue;
-    return { state: 'apply', resumed: true, left_today: st.left - 1, auto_submit: loadConfig().auto_submit, job: { id: w.id, title: w.title, company: w.company, url: w.url, score: w.score }, answers: a.answers,
+    return { state: 'apply', resumed: true, ...(st.left === null ? {} : { left_today: st.left - 1 }), auto_submit: loadConfig().auto_submit, job: { id: w.id, title: w.title, company: w.company, url: w.url, score: w.score }, answers: a.answers,
       message: 'The user has answered what this job was waiting for. If an answer rules the job out, call finish_job with "skipped". Otherwise open it with open_job, fill it in again, and use their answers, with those ids in user_said.' };
   }
   // Read the page before spending a slot on it: many lists leave the description out, and it can change the score.
@@ -61,18 +61,18 @@ async function pickNext({ now = Date.now(), opener } = {}) {
     if (!job.description && !job.read_at) { await fillIn(job.id, opener); continue; }
     const took = change('queue.json', {}, (q) => {
       if (q[job.id] || Object.values(q).some((x) => x.state === 'taken' && truth(x, st.apps) === 'taken')) return false;
-      q[job.id] = { state: 'taken', at: now, key: key(job.url), url: job.url, title: job.title, company: job.company, score: job.score }; return true;
+      q[job.id] = { state: 'taken', at: now, key: key(job.url), url: job.url, title: job.title, company: job.company, place: job.location || '', score: job.score }; return true;
     });
     if (!took) return { state: 'busy', message: 'Another batch just took a job. Try again when it is finished.' };
     const auto = loadConfig().auto_submit;
     return {
-      state: 'apply', left_today: st.left - 1, auto_submit: auto,
+      state: 'apply', ...(st.left === null ? {} : { left_today: st.left - 1 }), auto_submit: auto,
       job: { id: job.id, title: job.title, company: job.company, place: job.location, url: job.url, score: job.score, why: job.why, found_on: job.sources, description: job.description || 'Not available. Read the job page before you apply.' },
       message: `${job.description ? 'Read the description first. ' : ''}If it does not suit the user, call finish_job with "skipped". Otherwise call open_job with the url and fill it in. ${auto ? 'At the review page call submit.' : 'Auto-submit is off, so stop at the review page and let the user press Submit.'} If it needs something only the user knows, such as a license, call ask_later with the questions, and carry on with the next job. For anything else that needs them, call finish_job with "needs_user". Then call next_job.`,
     };
   }
-  const waiting = ranked({ search, now }).filter((j) => j.score >= search.match_threshold && !j.direct).length;
-  return { state: 'no_more_jobs', message: `Nothing left at ${search.match_threshold} or above. Run find_jobs, or ask the user if they want a lower threshold.`, ...(waiting ? { open_yourself: `${waiting} more fit but are only on sites OpenSubmit does not apply through. get_jobs lists them.` } : {}) };
+  const waiting = ranked({ search, now }).filter((j) => j.score >= cutoff(search) && !j.direct).length;
+  return { state: 'no_more_jobs', message: `Nothing left at ${cutoff(search)} or above. Run find_jobs, or ask the user if they want to stretch further.${search.stretch === 'far' ? '' : ' save_search has stretch for that.'}`, ...(waiting ? { open_yourself: `${waiting} more fit but are only on sites OpenSubmit does not apply through. get_jobs lists them.` } : {}) };
 }
 
 export function finishJob({ id, result, note = '' }) {
@@ -93,7 +93,7 @@ export function finishJob({ id, result, note = '' }) {
 export function batchReport(o = {}) {
   const open = openQuestions();
   const { queue, used, left } = batchStatus(o);
-  return { used_today: used, left_today: left, ...(open.length ? { questions_waiting: open } : {}), jobs: queue.sort((a, b) => b.at - a.at).slice(0, 50).map(({ id, state, title, company: c, url, score, note, at }) => ({ id, state, title, company: c, url, score, ...(note ? { note } : {}), on: day(at) })) };
+  return { used_today: used, ...(left === null ? {} : { left_today: left }), ...(open.length ? { questions_waiting: open } : {}), jobs: queue.sort((a, b) => b.at - a.at).slice(0, 50).map(({ id, state, title, company: c, url, score, note, at }) => ({ id, state, title, company: c, url, score, ...(note ? { note } : {}), on: day(at) })) };
 }
 
 // The job from the batch that is open now, if it is one. It can wait for an answer, and then the next one can start.

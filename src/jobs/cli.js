@@ -54,7 +54,7 @@ export async function jobsCli(cmd, args, say, ask) {
   if (cmd === 'jobs') {
     const l = listJobs({ limit: Number(opt('limit')) || 25 });
     for (const j of l.jobs) say(`${String(j.score).padStart(3)}  ${j.title}, ${j.company || 'company not stated'} (${j.place})\n     ${j.url}${j.open_yourself ? '\n     Open this one yourself.' : ''}`);
-    return say(`${l.total} jobs fit. Batches take those at ${l.match_threshold} or above.`);
+    return say(`${l.total} jobs fit. Batches take those at ${l.applies_from} or above.`);
   }
   if (cmd === 'alerts') {
     const nums = (x) => (x ? x.split(',').map(Number) : []);

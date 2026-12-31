@@ -122,12 +122,16 @@ export function yearsWorked(profile, now = new Date()) {
   return months.size ? Math.round(months.size / 1.2) / 10 : null;
 }
 
+// Stretching reaches one level up, and with "far" one down too. Internships are only for people who ask for them.
+const LADDER = ['entry', 'senior', 'lead', 'executive'];
+const reach = (s) => (!s.stretch || s.stretch === 'none' ? s.levels : [...s.levels, ...s.levels.flatMap((l) => { const i = LADDER.indexOf(l); return i < 0 ? ['entry'] : [LADDER[i + 1], ...(s.stretch === 'far' && i ? [LADDER[i - 1]] : [])]; })]);
+
 // Why a job is out, or null if it stays.
 export function ruleOut(job, s, now = Date.now()) {
   if (!job.picked && !titleFit(job.title, s.titles)) return 'title';
   const t = title(job.title);
   if (s.not_titles.some((x) => has(t, title(x)))) return 'a word in the title you skip';
-  const level = job.level || levelOf(job.title, s.titles); if (s.levels.length && level && !s.levels.includes(level)) return `level (${level})`;
+  const level = job.level || levelOf(job.title, s.titles); if (s.levels.length && level && !reach(s).includes(level)) return `level (${level})`;
   if (s.not_companies.some((x) => company(x) === company(job.company))) return 'a company you skip';
   if (placeFit(job, s) === 'no') return 'place';
   if (s.posted_within_days && job.posted && now - job.posted > s.posted_within_days * 864e5) return 'too old';
