@@ -4,8 +4,8 @@ import { openQuestions } from '../facts.js';
 import { change, read, write } from '../jobs/files.js';
 import { loadSearch } from '../jobs/search.js';
 import { loadConfig, saveConfig } from '../store.js';
-import { onPath, writeLauncher } from '../setup.js';
-import { askAi, NAMES } from './ai.js';
+import { writeLauncher } from '../setup.js';
+import { askAi, COMMAND, findAi, NAMES } from './ai.js';
 import { chromeProblem, notReady, run, runs } from './run.js';
 import { launcher, logFile, notify, system } from './system.js';
 import { isDue, parseDays, parseTime, sayDays } from './times.js';
@@ -17,7 +17,7 @@ const keepEnv = () => Object.fromEntries(KEEP.filter((k) => process.env[k] || (k
 const useEnv = (plan) => { for (const [k, v] of Object.entries(plan.env || {})) if (k === 'PATH' || !process.env[k]) process.env[k] = v; };
 
 const found = async () => {
-  const l = ['claude', 'codex'].filter(onPath);
+  const l = ['claude', 'codex', 'antigravity'].filter(findAi);
   try { await (await import('../local.js')).findModel(); l.push('local'); } catch { /* none is running */ }
   return l;
 };
@@ -28,7 +28,7 @@ export async function check(plan) {
   if (bad) return bad;
   if (plan.ai === 'local') { try { await (await import('../local.js')).findModel({ url: plan.url, model: plan.model }); return null; } catch (e) { return e.message; } }
   const r = await askAi({ ai: plan.ai, model: plan.model, prompt: 'Reply with the word ready. Do not use any tool.', tools: ['--job', 'none'], minutes: 2 });
-  return r.ok ? null : `${r.why}. Open ${plan.ai} in a terminal once and check that it answers.`;
+  return r.ok ? null : `${r.why}. Open ${COMMAND[plan.ai]} in a terminal once and check that it answers.`;
 }
 
 async function status(say) {
@@ -53,7 +53,7 @@ export async function scheduleCommand(args, say, person) {
   if (!days) throw new Error('--days takes "weekdays", "daily", or days such as mon,wed,fri');
   const minutes = Number(opt('minutes')) || old.minutes || 30;
   const have = await found(); let ai = opt('with') || (have.includes(old.ai) ? old.ai : have.length === 1 ? have[0] : undefined);
-  if (!have.length) throw new Error('No AI was found. Install Claude Code or Codex, or start Ollama or LM Studio with a model loaded.');
+  if (!have.length) throw new Error('No AI was found. Install Claude Code, Codex or the Antigravity command line (agy), or start Ollama or LM Studio with a model loaded.');
   return person(async (ask) => {
     while (!have.includes(ai)) {
       have.forEach((x, i) => say(`  ${i + 1}. ${NAMES[x]}`));
@@ -68,6 +68,7 @@ export async function scheduleCommand(args, say, person) {
     if (ai === 'local' && auto) say('Models on your own computer make more mistakes, and nobody checks their answers before they are sent. Turning auto-submit off is safer.');
     if (ai === 'claude') say('It uses your Claude plan\'s normal limits, the same ones you use yourself.');
     if (ai === 'codex') say('It uses your own Codex sign-in. OpenAI recommends an API key for automatic runs, so check that your plan is meant for this.');
+    if (ai === 'antigravity') say('It uses your Google plan\'s normal limits. Google\'s terms allow starting its own program this way, but don\'t say how much running with nobody there is fine.');
     say('Chrome will open by itself during a run. Leave that window alone.');
     if ((await ask('Type yes to start this schedule: ')).trim().toLowerCase() !== 'yes') return say('Nothing was changed.');
     if (!fs.existsSync(launcher())) writeLauncher(path.resolve(import.meta.dirname, '..', 'cli.js'));

@@ -97,6 +97,13 @@ It makes your profile from your resume the first time. You see the model's answe
 - **If each answer takes minutes,** your model probably writes out its thinking first. Pick one that doesn't. The one we tested, `ai/qwen3:4B-UD-Q4_K_XL` from Docker Hub, took about 7 seconds an answer without a graphics card.
 - **For small models, use `apply`, not Codex.** Codex can run on a local model, but it sends the model a lot of text before the first step, which took over 5 minutes on that same computer.
 
+## Use Antigravity
+
+Setup connects Google Antigravity if it finds it. One connection covers the app, the code editor and the command line (`agy`). If Antigravity was open during setup, close it and start it again.
+
+- **It asks before it uses a tool.** Allow OpenSubmit's tools when it does. You can choose to always allow them.
+- **It has its own browser, and OpenSubmit doesn't use it.** Applications happen in OpenSubmit's Chrome window, with your sign-ins and the checks before Submit. If Antigravity opens a job in its own browser, tell it: "Use OpenSubmit's tools for this."
+
 ## Use another AI app
 
 Any app that supports MCP can use it. Setup prints the lines to add to the app's settings.

@@ -101,6 +101,31 @@ export function codexTimeout(file = path.join(process.env.CODEX_HOME || path.joi
   return true;
 }
 
+// Antigravity is an app, a code editor and a command (agy). All three read the same list of tools.
+export const findAgy = () => onPath('agy') || [path.join(os.homedir(), '.local', 'bin', win ? 'agy.exe' : 'agy')].find((p) => fs.existsSync(p)) || null; // its installer uses this folder, which is often not on the PATH
+const geminiDir = () => path.join(os.homedir(), '.gemini');
+const agyTools = () => path.join(geminiDir(), 'config', 'mcp_config.json');
+const hasAntigravity = () => Boolean(findAgy()) || ['/Applications', path.join(os.homedir(), 'Applications')].some((d) => process.platform === 'darwin' && ['Antigravity.app', 'Antigravity IDE.app'].some((a) => fs.existsSync(path.join(d, a))))
+  || ['antigravity', 'antigravity-ide', 'antigravity-cli'].some((d) => fs.existsSync(path.join(geminiDir(), d))); // it makes these the first time it opens
+// Written straight to the file, because "agy mcp add" can't set the time limit and people with only the app don't have it.
+export function connectAntigravity(cmd, file = agyTools()) {
+  let all = {};
+  if (fs.existsSync(file)) {
+    const old = fs.readFileSync(file, 'utf8');
+    try { all = old.trim() ? JSON.parse(old) : {}; } catch { all = null; }
+    if (!all || typeof all !== 'object' || Array.isArray(all) || (all.mcpServers !== undefined && (!all.mcpServers || typeof all.mcpServers !== 'object' || Array.isArray(all.mcpServers)))) return { ok: false, out: `${file} could not be read, so it was left alone. Fix it and run setup again.` };
+  }
+  const mine = all.mcpServers?.opensubmit;
+  // It gives up on a tool after 3 minutes, and a long page can take longer. It looks tools up only when it needs them, so
+  // open_job is always in front of it: otherwise it may reach for its own browser.
+  const entry = { timeoutSeconds: 900, ...mine, command: cmd[0], args: cmd.slice(1), tools: { open_job: { eager: true }, ...mine?.tools } };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ ...all, mcpServers: { ...all.mcpServers, opensubmit: entry } }, null, 2)}\n`);
+  } catch (e) { return { ok: false, out: e.message }; }
+  return { ok: true, out: '' };
+}
+
 export function connect(cli) {
   const cmd = [nodePath(), cli, 'mcp'];
   const done = [];
@@ -114,6 +139,7 @@ export function connect(cli) {
     if (r.ok) { try { codexTimeout(); } catch { /* the default still works for short pages */ } }
     done.push({ name: 'Codex', start: 'codex', ...r });
   }
+  if (hasAntigravity()) done.push({ name: 'Antigravity', start: findAgy() ? 'agy' : 'the Antigravity app', ...connectAntigravity(cmd) });
   return { done, json: { opensubmit: { command: cmd[0], args: cmd.slice(1) } } };
 }
 
@@ -204,7 +230,7 @@ export async function setup(say, ask) {
   if (works) {
     say(`  1. Open a new terminal and start your AI: ${done.filter((d) => d.ok).map((d) => d.start).join(' or ')}`);
     say(loadProfile() ? '  2. Say: "Use OpenSubmit to apply to this job: <link>"' : '  2. Say: "Set up my OpenSubmit profile from my resume."\n  3. Then say: "Use OpenSubmit to apply to this job: <link>"');
-  } else say(`  No Claude Code or Codex found here. With a model on this computer (Ollama, LM Studio):\n    ${me} apply <job link>`);
+  } else say(`  No Claude Code, Codex or Antigravity found here. With a model on this computer (Ollama, LM Studio):\n    ${me} apply <job link>`);
   say(`\nAnother app that supports MCP? Add this under "mcpServers":\n${JSON.stringify(json, null, 2)}`);
   say(`\nFor everything else: ${me} help`);
   return ready;

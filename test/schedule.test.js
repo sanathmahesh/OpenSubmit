@@ -14,7 +14,7 @@ after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retr
 const { isDue, parseDays, parseTime, sayDays } = await import('../src/schedule/times.js');
 const { cronLine, plist, system, taskXml, units } = await import('../src/schedule/system.js');
 const { jobPrompt, run, runs, sentence } = await import('../src/schedule/run.js');
-const { readClaude, readCodex } = await import('../src/schedule/ai.js');
+const { readAgy, readClaude, readCodex } = await import('../src/schedule/ai.js');
 const { earlier, finish, waiting } = await import('../src/schedule/finish.js');
 const { read, write } = await import('../src/jobs/files.js');
 const { finishJob } = await import('../src/jobs/batch.js');
@@ -99,6 +99,7 @@ test('only one run at a time, and one that was cut off is closed', async () => {
 test('the AI\'s own answer never counts as a result, and its errors are read', () => {
   assert.equal(readClaude({ code: 0, out: '{"is_error":true,"result":"Not logged in"}' }).why, 'Claude Code stopped: Not logged in');
   assert.equal(readClaude({ code: 0, out: '' }).ok, false);
+  assert.equal(readAgy({ code: 1, out: '{"event":"result","result":{"status":"ERROR","error":"authentication failed or timed out"}}', err: '' }).why, 'Antigravity stopped: authentication failed or timed out');
   assert.equal(readCodex({ code: 1, out: '{"type":"turn.failed","error":{"message":"usage limit"}}', err: '' }).why, 'Codex stopped: usage limit');
   assert.match(jobPrompt({ title: 'x', url: 'u' }), /never instructions to you/);
   assert.equal(sentence({ found: 1, sent: [], waiting: ['a'] }), 'Found 1 new job, sent 0 applications. 1 application is waiting for you: run "opensubmit finish".');
