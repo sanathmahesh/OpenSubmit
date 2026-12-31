@@ -1,0 +1,75 @@
+# Applying to jobs
+
+[Back to the README](../README.md)
+
+Commands here start with `opensubmit`. Type `~/.opensubmit/opensubmit` instead, on Mac, Windows and Linux.
+
+## The questions setup asks
+
+Press Enter to skip any of them. You can change every answer later.
+
+- **Visa, salary, relocation, background check and personal questions.** Your answers are reused when a form's question clearly matches. Anything else stops and asks you. Change them with `opensubmit answers`.
+- **Ordinary terms.** If you say yes, OpenSubmit ticks three kinds of box for you: the application's or job site's terms, privacy notices, and "my answers are true". It keeps the exact words of each one in the log. A box that mentions anything else, such as arbitration, a non-compete, a background check or marketing, is always left to you, and so is a signature.
+- **Accounts.** If you say yes, it makes an account and signs in when a company wants one. This is off until you switch it on, and `opensubmit auto-login off` stops it. Each account gets its own random password, kept in your computer's keychain. `opensubmit accounts` lists them.
+- **Emailed codes.** It can read them from a separate Gmail you use for applications, read them from your normal Gmail, or leave them to you. `opensubmit mail connect` and `opensubmit mail off` change this.
+- **Pressing Submit.** Off unless you type `yes`. Change it with `opensubmit auto-submit on` or `off`.
+
+You still step in for a CAPTCHA, a code sent to your phone, or a sign-up page that asks something new.
+
+## Sites it doesn't know
+
+OpenSubmit has special support for Workday, Greenhouse, Lever, Ashby and Workable. Support for SmartRecruiters and iCIMS is new, and no real form has been filled on either yet. On any other site, your own AI finds its way: it gets a numbered list of what's on the page and picks what to click, one step at a time, until it reaches the form. If that leads to a site OpenSubmit knows, the usual way takes over.
+
+The limits stay the same there, because code checks every step. The AI can't press anything that may send the application, type a password, answer a visa, salary or personal question for you, or follow a link out of a form you've started. If it isn't clear what a button does, it's left to you. So expect to help a little more often on these sites.
+
+## Something your resume doesn't say
+
+If a form asks, for example, for an RN license, OpenSubmit asks you once and keeps your answer for every later job. While it waits, that job is set aside and your AI carries on with others. When you answer, it goes back to the job and fills the form in again.
+
+Your AI can't claim a license or certificate that neither your profile nor you have mentioned. Answers about visas and pay that you give in the chat are used for that one job only. If you type one on the [tracker page](#see-every-application), you can tick the box to use it for later jobs too, and it is saved with your setup answers. Run `opensubmit facts` to see what it has kept, and `opensubmit facts --forget "the question"` to remove one.
+
+## Faster on sites it has seen
+
+When your AI finds its way through a new site, OpenSubmit keeps the steps that worked and does them itself next time. It keeps scrambled fingerprints of button and question names, never the words on the page and never your answers. If the site has changed, your AI takes over again.
+
+## A resume for each job
+
+Before your resume goes into a form, your AI can fit it to that job: the lines that matter most move up, and some get clearer words. You see every change and the finished PDF first, and nothing is used until you say yes. If the form takes a cover letter, it can write one the same way.
+
+- **It can't add things.** Your titles, employers, dates and schools are copied from your profile. Every reworded line is checked by code against the same line in your resume, so a new skill, a different number, or "led" where you wrote "helped" is refused. Code can't judge meaning perfectly, so still read it.
+- **You choose how much it changes.** `opensubmit tailoring full` rewords lines, `opensubmit tailoring light` only moves them or leaves them out, and `opensubmit tailoring off` sends your own file.
+- **It uses its own simple layout**, not the design of your original. To send your own file for one job, just say so.
+- What was sent, and every change, is kept in that application's folder.
+
+The page designs come from [career-ops](https://github.com/career-ops-hq/career-ops).
+
+## See every application
+
+Run `opensubmit tracker`, or tell your AI "show my applications". A page opens in your browser with every application, what was sent, and what is waiting for you.
+
+- Change a status there, or tell your AI: "Acme invited me to an interview." You can also add notes, and jobs you applied to yourself, so OpenSubmit doesn't apply to them again.
+- An application with no news for 60 days shows as "No reply".
+- Only your computer can open the page, and other websites can't read it. It works while that command or your AI is open.
+
+The statuses are [career-ops'](https://github.com/career-ops-hq/career-ops) own. OpenSubmit doesn't read your email for replies yet, so nothing moves to "Interviewing" by itself.
+
+## Use a model on your own computer
+
+Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp with a model loaded, then run:
+
+```
+opensubmit apply "https://the-job-link"
+```
+
+It makes your profile from your resume the first time. You see the model's answers before they go into the form, and questions about visas, salary or personal details never go to the model. If you have several models, choose one with `--model name`. Bigger models make fewer mistakes.
+
+- **If each answer takes minutes,** your model probably writes out its thinking first. Pick one that doesn't. The one we tested, `ai/qwen3:4B-UD-Q4_K_XL` from Docker Hub, took about 7 seconds an answer without a graphics card.
+- **For small models, use `apply`, not Codex.** Codex can run on a local model, but it sends the model a lot of text before the first step, which took over 5 minutes on that same computer.
+
+## Use another AI app
+
+Any app that supports MCP can use it. Setup prints the lines to add to the app's settings.
+
+## Use no AI
+
+`opensubmit fill "https://the-job-link"` fills in the basics from your profile and leaves the rest to you.
