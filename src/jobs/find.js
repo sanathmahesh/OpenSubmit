@@ -27,6 +27,8 @@ const sameSearch = (s) => crypto.createHash('sha1').update(JSON.stringify([...s.
 
 const words = (s) => new Set(String(s || '').toLowerCase().split(/[^\p{L}]+/u).filter((x) => x.length > 2 && !['remote', 'usa', 'united', 'states', 'hybrid'].includes(x)));
 export const placesMeet = (a, b) => { const x = words(a); const y = words(b); return !x.size || !y.size || [...x].some((w) => y.has(w)); };
+// These come from websites and are shown to an AI, so they stay one short line without invisible letters.
+const line = (s) => s.replace(/(?!\s)[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 300);
 // Adds jobs to the list. The same job seen in two places becomes one entry that names both,
 // and the employer's own link wins. Two openings on one employer's board always stay two.
 export function mergeJobs(list, found, now = Date.now()) {
@@ -36,7 +38,8 @@ export function mergeJobs(list, found, now = Date.now()) {
   for (const j of Object.values(list)) if (nameKey(j)) byName.set(nameKey(j), [...(byName.get(nameKey(j)) || []), j]);
   let added = 0;
   for (const f of found) {
-    const { source, ...job } = f; if (job.description) job.description = clean(job.description);
+    const { source, ...job } = f; for (const k of ['title', 'company', 'location']) if (typeof job[k] === 'string') job[k] = line(job[k]);
+    if (job.description) job.description = clean(job.description);
     let old = byKey.get(urlKey(job.url));
     if (!old && nameKey(job)) {
       const twins = (byName.get(nameKey(job)) || []).filter((j) => !(j.direct && job.direct) && j.title && sameTitle(j.title, job.title) && placesMeet(j.location, job.location));

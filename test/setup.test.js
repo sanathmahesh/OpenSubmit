@@ -32,12 +32,22 @@ test('a copy made by npx is moved somewhere permanent, and a normal one is left 
   const from = path.join(dir, '_npx', 'abc', 'node_modules', 'opensubmit');
   for (const v of ['1', '2']) {
     fs.mkdirSync(path.join(from, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(from, 'package.json'), '{"name":"opensubmit","version":"0.1.0"}');
+    fs.writeFileSync(path.join(from, 'package-lock.json'), '{"name":"opensubmit","version":"0.1.0","lockfileVersion":3,"packages":{"":{"name":"opensubmit","version":"0.1.0"}}}');
     fs.writeFileSync(path.join(from, 'src', 'cli.js'), v);
     const to = setup.installCopy(from);
     assert.equal(to, path.join(setup.appDir(), 'node_modules', 'opensubmit'));
     assert.equal(fs.readFileSync(path.join(to, 'src', 'cli.js'), 'utf8'), v);
   }
   const clone = path.join(dir, 'clone'); assert.equal(setup.installCopy(clone), clone);
+});
+
+test('every package has an exact version and a fingerprint', () => {
+  const at = (f) => JSON.parse(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
+  const p = at('package.json'); const { packages } = at('package-lock.json');
+  assert.deepEqual(packages[''].dependencies, p.dependencies);
+  for (const [k, v] of Object.entries(p.dependencies)) assert.match(v, /^\d+\.\d+\.\d+$/, k);
+  for (const [k, v] of Object.entries(packages)) if (k) { assert.match(v.integrity || '', /^sha512-/, k); assert.match(v.resolved, /^https:\/\/registry\.npmjs\.org\//, k); assert.ok(!v.hasInstallScript, k); }
 });
 
 test('the short command runs, passes its arguments on, and works in a folder with odd characters', () => {
