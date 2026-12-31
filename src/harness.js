@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
 import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, pickPlace, locationOf, datePart } from './sites/index.js';
 import { standingAnswer, standingConsent } from './standing.js';
-import { documentFor, keepPosting, readPosting, wrongDocument } from './tailor/documents.js';
+import { documentFor, startDocuments, readPosting, wrongDocument } from './tailor/documents.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { checkLink, isJobSite, neverOpen, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
 import { findSignIn } from './signin.js';
@@ -247,7 +247,7 @@ export class Harness {
     s = await this.reach(s);
     const bad = await this.wrongPlace();
     if (bad) return bad;
-    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); keepPosting(this.log, posting); if (this.landedOn) this.log.alsoAt(this.landedOn); }
+    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); await startDocuments(this.log, this.job, posting); if (this.landedOn) this.log.alsoAt(this.landedOn); }
     return this.view(s);
   }
   // A form shown in a frame is opened by itself, because scanPage only reads the top page.

@@ -17,6 +17,8 @@ opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
 opensubmit answers            your saved visa, salary and personal answers
 opensubmit facts              what you told it that isn't in your resume (--forget "the question")
+opensubmit resumes            your resumes, and the folder to put more in ("resumes open")
+                              resumes add <file>   resumes use <name>   resumes use best
 opensubmit tailoring          how freely your AI may fit your resume to each job
 opensubmit tracker            every application and its status, on a page only you can open
 opensubmit log                what you applied to, and what looks off
@@ -98,6 +100,7 @@ const run = async () => {
     const { askStanding } = await import('./setup.js');
     return say(await person((ask) => askStanding(say, ask)) ? '\nSaved.' : 'This version cannot save these yet. Run "opensubmit update".');
   }
+  if (cmd === 'resumes') return (await import('./tailor/cli.js')).resumesCommand(args, say);
   if (cmd === 'tailoring') return (await import('./tailor/cli.js')).tailoringCommand(args, say, person);
   if (cmd === 'fill' && arg) {
     await useChrome();

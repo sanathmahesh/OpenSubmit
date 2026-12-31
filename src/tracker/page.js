@@ -74,6 +74,13 @@ function row(a) {
   return li;
 }
 
+function resumePart(d) {
+  const r = d.resume; const why = el('p', { className: 'soft', textContent: r.by === 'best fit' ? `${r.using} was picked because ${r.why}.` : `${r.using} (${r.why}).` });
+  if (!r.names || r.names.length < 2) return [why];
+  const pick = el('select', {}, r.names.map((n) => el('option', { value: n, textContent: n, selected: n === r.using }))); pick.setAttribute('aria-label', 'Resume for this job');
+  pick.onchange = attempt(async () => { await call('/api/resume', { id: d.id, name: pick.value }); why.textContent = `${pick.value} is used the next time this form is filled. If the form is open and already has a resume, remove it there first.`; });
+  return [why, pick];
+}
 function detail(d) {
   const note = el('textarea', { value: d.note || '', maxLength: 2000, placeholder: 'Interview dates, who you spoke to ...', oninput: () => { typing = true; } }); note.setAttribute('aria-label', 'Note');
   const save = el('button', { type: 'button', textContent: 'Save note', onclick: attempt(async () => { await call('/api/status', { id: d.id, note: note.value }); typing = false; await refresh(true); }) });
@@ -84,6 +91,7 @@ function detail(d) {
     el('p', { className: 'soft', textContent: `${NAMES[d.status] || d.status} since ${date(d.since)}${d.set_by ? `, from ${d.set_by}` : ''}.` }),
     d.url ? el('p', {}, el('a', { href: d.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open the job' })) : '',
     head('Note'), note, save,
+    ...(d.resume ? [head('Resume'), ...resumePart(d)] : []),
     ...(docs.length ? [head('Files made for this job'), ...docs.map((f) => el('p', {}, el('button', { type: 'button', textContent: `Download ${f.kind}: ${f.name}`, onclick: attempt(async () => { const u = URL.createObjectURL(await get(f)); el('a', { href: u, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 10000); }) })))] : []),
     ...(d.pages.length ? [head('Questions and answers'), ...d.pages.map((p) => el('details', {}, el('summary', { textContent: `${p.name} (${p.fields.length})` }),
       el('table', {}, p.fields.map((f) => el('tr', {}, el('th', { scope: 'row', textContent: f.question }), el('td', { textContent: f.answer || (f.required ? 'Blank, but it was required' : 'Blank') }), el('td', { textContent: f.answer ? f.answered_by : '' }))))))] : []),

@@ -37,11 +37,22 @@ When your AI finds its way through a new site, OpenSubmit keeps the steps that w
 Before your resume goes into a form, your AI can fit it to that job: the lines that matter most move up, and some get clearer words. You see every change and the finished PDF first, and nothing is used until you say yes. If the form takes a cover letter, it can write one the same way.
 
 - **It can't add things.** Your titles, employers, dates and schools are copied from your profile. Every reworded line is checked by code against the same line in your resume, so a new skill, a different number, or "led" where you wrote "helped" is refused. Code can't judge meaning perfectly, so still read it.
+- **Different work, different resumes?** Keep as many as you like. See [below](#more-than-one-resume).
 - **You choose how much it changes.** `opensubmit tailoring full` rewords lines, `opensubmit tailoring light` only moves them or leaves them out, and `opensubmit tailoring off` sends your own file.
 - **It uses its own simple layout**, not the design of your original. To send your own file for one job, just say so.
 - What was sent, and every change, is kept in that application's folder.
 
 The page designs come from [career-ops](https://github.com/career-ops-hq/career-ops).
+
+## More than one resume
+
+Run `opensubmit resumes open` and put your resumes in the folder that opens (PDF, .docx or .txt). You can also tell your AI "add this resume" with the file's path.
+
+- **The best fit is picked for each job**, by comparing each resume with the job post on your computer. Clear file names like `data-analyst.pdf` help.
+- **You can see and change it.** Your AI tells you which one it used and why. The tracker page shows it too, and lets you change it until the application is sent. `opensubmit resumes use data-analyst.pdf` uses one for every job, and `opensubmit resumes use best` goes back.
+- **Employers never see your file name.** It goes out as `First_Last_Resume.pdf`.
+- **Your profile still fills in the form.** A resume that lists a job your profile doesn't have, or gives it another title, is sent as it is and not reworded.
+- A file without your name or email in it is left out, in case it's someone else's.
 
 ## See every application
 
