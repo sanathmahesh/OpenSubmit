@@ -452,7 +452,8 @@ export function scanPage(arg = {}) {
     .map((e) => clean(seenText(e), 300)).filter((t) => t && /error|required|invalid|must|enter|select/i.test(t) && !/page is loaded/i.test(t));
 
   // Parts of the page may still be on their way, such as the phone boxes on a real Workday page.
-  const loading = [...document.querySelectorAll('[data-automation-id*="loading" i], [aria-busy="true"], [role="progressbar"], [role="status"], span, div')]
+  // While the page itself is still arriving, the questions so far are not all of them.
+  const loading = document.readyState === 'loading' || [...document.querySelectorAll('[data-automation-id*="loading" i], [aria-busy="true"], [role="progressbar"], [role="status"], span, div')]
     .some((e) => !e.children.length && /^loading(\.{3}|…)?$/i.test((e.innerText || '').trim()) && box(e).height > 0);
   deep('[data-opensubmit]').forEach((e) => e.removeAttribute('data-opensubmit'));
   const tag = (el, name) => el.setAttribute('data-opensubmit', `${arg.token || 0}-${name}`); // new token each time, so a copied box is never mistaken for the real one

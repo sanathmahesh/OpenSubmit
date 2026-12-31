@@ -21,7 +21,7 @@ const find = (v, name) => { const t = (v.now || v).things.find((x) => x.name ===
 before(async () => {
   fs.writeFileSync(resume, '%PDF-1.4 test');
   store.saveProfile({ first_name: 'Asha', last_name: 'Rao', email: 'asha@example.com', city: 'Pittsburgh', state: 'Pennsylvania', country: 'United States', resume });
-  s = http.createServer((q, a) => { a.setHeader('content-type', 'text/html'); a.end(html); });
+  s = http.createServer((q, a) => { a.setHeader('content-type', 'text/html'); const [now, later] = html.split('<!--slow-->'); if (later && q.url.endsWith('apply')) { a.write(now); setTimeout(() => a.end(later), 2500); } else a.end(html); });
   await new Promise((r) => { s.listen(0, '127.0.0.1', r); }); site = `http://127.0.0.1:${s.address().port}`;
   h = new Harness();
 });
@@ -46,6 +46,12 @@ test('a CAPTCHA on a form is left for the person, and Submit waits for it', asyn
   assert.doesNotMatch((await h.reasonsToStop(await h.scan())).join(' | '), /captcha/);
   store.saveConfig({ auto_submit: false });
   assert.equal((await open(`<h1>Check</h1>${frame}`)).state, 'captcha');
+});
+
+test('a form that is still arriving is not taken for the whole form', async () => {
+  html = `<!doctype html><meta charset=utf-8><title>Engineer</title><div id=x>${basics}<!--slow--><p><label for=l>Last question *</label><input id=l required></p></form></div><script>if (!/apply$/.test(location.pathname)) x.innerHTML = '<h1>Engineer</h1><p>About the job</p><a href="/slow/apply">Apply</a>';</script>`;
+  const v = await h.open(`${site}/slow`);
+  assert.equal(v.state, 'form'); assert.ok(v.questions.some((q) => q.id === 'Last question'));
 });
 
 test('a portfolio password on a form stays with the person, and the AI never sees it', async () => {
