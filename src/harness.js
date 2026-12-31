@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
 import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, pickPlace, locationOf, datePart } from './sites/index.js';
 import { standingAnswer, standingConsent } from './standing.js';
-import { documentFor, keepPosting, readPosting, wrongDocument } from './tailor/documents.js';
+import { documentFor, startDocuments, readPosting, wrongDocument } from './tailor/documents.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { checkLink, isJobSite, neverOpen, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
 import { findSignIn, SECRET } from './signin.js';
@@ -264,7 +264,7 @@ export class Harness {
     try { s = await this.unframe(s); this.job = s.heading || s.title; posting = await readPosting(this.page); s = await this.reach(s); } catch (e) { this.broke.add(`the way to the form (${e.message.split('\n')[0].slice(0, 100)})`); s = await this.settle(); }
     const bad = await this.wrongPlace();
     if (bad) return bad;
-    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); if (posting) keepPosting(this.log, posting); for (const b of this.broke) this.log.event('built-in help stopped working here', b); if (this.landedOn) this.log.alsoAt(this.landedOn); }
+    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); await startDocuments(this.log, this.job, posting); for (const b of this.broke) this.log.event('built-in help stopped working here', b); if (this.landedOn) this.log.alsoAt(this.landedOn); }
     return this.view(s);
   }
   // A form shown in a frame is opened by itself, because scanPage only reads the top page.

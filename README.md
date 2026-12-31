@@ -61,7 +61,7 @@ It also works with [any app that supports MCP](docs/applying.md#use-another-ai-a
 ## What else it can do
 
 - **[Find the jobs](docs/finding-jobs.md).** Say "Night shift ICU nurse near Pittsburgh, no management. Find jobs and apply to the best ones." It looks through about 65,000 employer job boards and the web, and scores how well each job fits.
-- **[Fit your resume to each job](docs/applying.md#a-resume-for-each-job).** It can reorder and reword your resume but not add to it, and you see every change first.
+- **[Fit your resume to each job](docs/applying.md#a-resume-for-each-job).** It can reorder and reword your resume but not add to it, and you see every change first. Keep [more than one](docs/applying.md#more-than-one-resume) and the best fit is used.
 - **[Run every day by itself](docs/daily-runs.md).** `~/.opensubmit/opensubmit schedule 8:00` looks for new jobs, fills in the ones that fit and leaves you a summary.
 - **[Show every application in one place](docs/applying.md#see-every-application).** Tell your AI "show my applications", or run `~/.opensubmit/opensubmit tracker`.
 - **[Make accounts and sign in](docs/applying.md#the-questions-setup-asks)** when a company wants one, if you say yes in setup.
