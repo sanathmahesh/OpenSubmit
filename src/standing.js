@@ -51,6 +51,10 @@ const countriesIn = (text) => {
   return found;
 };
 
+// Saved answers about these only count for one known country.
+export const NEEDS_COUNTRY = ['work_authorization', 'sponsorship', 'relocation', 'salary'];
+export const oneCountry = (text) => countriesIn(text || '').size === 1;
+
 // Every saved answer covers one exact question. The patterns take the whole sentence, so an added condition means no match.
 const WHERE = String.raw`( in (the )?(PLACE|(this|the|that) (country|location)( (where|in which|to which|for which|you|of|this|the|job|position|role|is|are|will be|located|based|applying|apply|have applied|for|to|in))*))?`;
 const same = (source) => new RegExp(`^${source.replace('WHERE', WHERE)}$`);

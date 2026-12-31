@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
-import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, pickPlace, locationOf, datePart } from './sites/index.js';
+import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, pickPlace, toType, locationOf, datePart } from './sites/index.js';
 import { standingAnswer, standingConsent } from './standing.js';
 import { documentFor, startDocuments, readPosting, wrongDocument } from './tailor/documents.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
@@ -12,7 +12,7 @@ import { findSignIn, SECRET } from './signin.js';
 import { Accounts } from './accounts.js';
 import { confirmedAnswer, rememberAnswer } from './answers.js';
 import { Try } from './results.js';
-import { home, isSecret, loadProfile, loadConfig, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
+import { home, isSecret, loadProfile, loadConfig, jobKey, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
 
 // norm() drops signs, but "< 1 year" is not "> 1 year".
 const key = (s) => (norm(s) ? `${norm(s)}|${String(s).replace(/[^<>\u2264\u2265]/g, '')}` : squash(s));
@@ -36,6 +36,8 @@ const pick = (want, options) => {
   const starts = options.filter((o) => new RegExp(`^\\s*${String(want).trim()}(\\s*[,.:;(\u2013\u2014]|\\s+-)`, 'i').test(o) && !/\b(but|however|except|unless|although|though|only|if|with|until|yet)\b/i.test(o));
   return starts.length === 1 ? starts[0] : null;
 };
+// Resumes say "linkedin.com/in/me", and Workday refuses that.
+const fullLink = (v) => (!v || /^[a-z]+:\/\//i.test(v) || !/^[^\s/]+\.[a-z]{2,}(\/|$)/i.test(v) ? v : `https://${v.replace(/^linkedin\.com/i, 'www.linkedin.com')}`);
 const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 // Sites re-format phone numbers, so only the digits count there. Everything else must match to the letter: 3.5 is not 35.
 const sameText = (page, want) => {
@@ -120,7 +122,7 @@ const BY_HAND = /nothing for this|kept changing|disappeared|would not close|not 
 const LOOK = 'OpenSubmit does not know this page, so find the way yourself: call look_at_page, then page_action to click towards the application form. If you get stuck, ask the user to look at the Chrome window.';
 
 export class Harness {
-  constructor({ vault, mail } = {}) { this.accounts = new Accounts(vault, mail); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.busy = 0; this.turn = 0; this.reset(); }
+  constructor({ vault, mail } = {}) { this.accounts = new Accounts(vault, mail); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.busy = 0; this.turn = 0; this.parked = []; this.sent = []; this.reset(); }
   // lists: choices seen in an opened list that made the question the person's. started: something was already filled.
   reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.fresh = null; this.trail = []; this.popup = null; this.broke = new Set(); this.result = new Try(); this.kept = new Set(); this.watching = null; }
 
@@ -138,7 +140,7 @@ export class Harness {
     this.ctx.on('page', async (p) => { if ((await p.opener().catch(() => null)) === this.page) this.popup = p; });
     return this.page;
   }
-  async close() { this.watching = null; await this.ctx?.close(); this.ctx = this.page = null; }
+  async close() { this.watching = null; for (const p of this.parked) p.watching = null; this.parked = []; await this.ctx?.close(); this.ctx = this.page = null; }
 
   async scan(arg = {}) {
     const g = await findSignIn(this.page);
@@ -253,7 +255,11 @@ export class Harness {
     if (done) return { state: 'already_applied', message: `You already submitted this one. The record is in ${done.dir}` };
     const maybe = maybeSubmitted(url);
     if (maybe) return { state: 'maybe_applied', message: `Submit was pressed on this one before, but no confirmation was seen. Ask the user to check their email or the company's site. The record is in ${maybe.dir}` };
+    if (this.page?.isClosed()) this.started = false; // the person closed that form, so there is nothing to keep
     await this.browser();
+    const back = this.waiting().find((p) => p.isFor(url));
+    if (back) return this.takeBack(back);
+    if (!this.isFor(url)) await this.park();
     this.reset(); this.log = null;
     this.url = ok.url; this.signInWhy = null;
     this.result.begin({ url, ai: this.ai, alone: this.alone });
@@ -276,6 +282,31 @@ export class Harness {
     if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); await startDocuments(this.log, this.job, posting); for (const b of this.broke) this.log.event('built-in help stopped working here', b); if (this.landedOn) this.log.alsoAt(this.landedOn); }
     return this.view(s);
   }
+  // Filled forms the person hasn't sent yet keep their own tab, so going on to the next job never throws one away.
+  // Each is a copy of this harness that holds on to its page and its answers, and watches for the person's own Submit.
+  isFor(url) { const k = jobKey(url); return Boolean(this.log) && (this.log.rec.key === k || (this.log.rec.also || []).includes(k)); }
+  waiting() {
+    for (const p of this.parked) if (p.log.rec.status === 'submitted') this.sent.push(p.job); // for confirmSubmitted
+    return (this.parked = this.parked.filter((p) => !p.page.isClosed() && p.log.rec.status !== 'submitted'));
+  }
+  setAside() {
+    if (this.alone || !this.started || !this.log || this.log.rec.status === 'submitted') return null;
+    const p = Object.assign(Object.create(Object.getPrototypeOf(this)), this, { parked: [], popup: null, busy: 0, looking: null });
+    this.watching = null; p.watch(); this.parked.push(p);
+    return p;
+  }
+  async park() { if (!this.setAside()) return; this.page = await this.ctx.newPage(); }
+  async takeBack(p) {
+    p.watching = null; await p.quiet();
+    this.parked = this.parked.filter((x) => x !== p);
+    const { parked, busy, turn } = this; const empty = this.setAside() ? null : this.page;
+    Object.assign(this, p, { parked, busy, turn: turn + 1 });
+    if (empty && empty !== this.page) await empty.close().catch(() => {});
+    await this.page.bringToFront().catch(() => {});
+    return { ...this.view(await this.scan()), still_filled: 'This form was still open, with everything filled in before.' };
+  }
+  // The job was given up, so its tab need not be kept.
+  letGo(key) { if (this.log?.rec.key === key) this.started = false; }
   // A form shown in a frame is opened by itself, because scanPage only reads the top page.
   async unframe(s) {
     if (this.started) return s; // leaving the page would lose what was filled in
@@ -434,7 +465,7 @@ export class Harness {
       await at('field').blur({ timeout: 2000 }).catch(gone); // swapped while typing: what it says is read back later anyway
     }
     else if (f.type === 'select') {
-      const o = pick(value, f.options);
+      const o = pick(value, f.options) || pickPlace(f.label, value, f.options);
       if (!o) return { ok: false, why: 'not one of the options', ...closest(value, f.options) };
       await at('field').selectOption({ index: await at('field').evaluate((el, t) => [...el.options].findIndex((x) => x.text.replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim() === t), o) });
       picked = o;
@@ -457,7 +488,7 @@ export class Harness {
       for (let i = 0; i < want.length; i++) { await at(`part-${i}`).focus(); await this.page.keyboard.type(parts[i].padStart(want[i].length, '0')); }
     } else if (f.type === 'choice' || f.type === 'choices' || f.type === 'checkbox') {
       const list = f.type === 'checkbox' ? [] : (Array.isArray(value) ? value : [value]);
-      const targets = f.type === 'checkbox' ? ['field'] : list.map((v) => f.options.indexOf(pick(v, f.options))).map((i) => (i < 0 ? null : `opt-${i}`));
+      const targets = f.type === 'checkbox' ? ['field'] : list.map((v) => f.options.indexOf(pick(v, f.options) || pickPlace(f.label, v, f.options))).map((i) => (i < 0 ? null : `opt-${i}`));
       if (targets.includes(null)) return { ok: false, why: 'not one of the options', options: f.options };
       const on = f.type === 'checkbox' ? YES.test(String(value)) : true;
       if (f.type === 'choices') { for (let i = 0; i < f.options.length; i++) if (!targets.includes(`opt-${i}`)) await this.tick(at(`opt-${i}`), false); }
@@ -467,7 +498,7 @@ export class Harness {
       await this.clickOn(at('field'));
       const options = await this.waitOptions();
       if (this.mustAsk(f, options) || !own(options)) { await this.closeLists(); return { ask: true }; }
-      const o = pick(value, options);
+      const o = pick(value, options) || pickPlace(f.label, value, options);
       if (!o) { await this.closeLists(); return { ok: false, why: 'not one of the options', ...closest(value, options) }; }
       await this.clickOn(this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first());
       picked = o;
@@ -528,7 +559,7 @@ export class Harness {
     let options = []; let o;
     for (let i = 0; i < steps.length; i++) {
       if (i === steps.length - 1) {
-        if (steps.length === 1) { await this.page.keyboard.type(steps[i]); await this.page.keyboard.press('Enter'); await this.page.waitForTimeout(700); }
+        if (steps.length === 1) { await this.page.keyboard.type(toType(f.label, steps[i])); await this.page.keyboard.press('Enter'); await this.page.waitForTimeout(700); }
         const list = await now();
         if (list.length > had) {
           const got = list.at(-1);
@@ -655,7 +686,7 @@ export class Harness {
     const contact = [
       [/^(legal )?first name|^given name/i, p.first_name], [/^(legal )?last name|^family name|^surname/i, p.last_name], [/^(full |legal |full legal )?name$/i, `${p.first_name} ${p.last_name}`.trim()],
       [/^e-?mail/i, p.email], [/^(mobile |cell )?phone( number)?$/i, p.phone], [/^(street )?address( line 1)?$/i, p.address], [/^city/i, p.city],
-      [/^(state|province)\b(?! (your|the|any|why|how|if|whether|what|which|when|in|reasons?|briefly)\b)/i, p.state], [/^country( code| ?\/ ?(region|territory))?$/i, p.country], [/^(zip|postal)/i, p.zip], [/linkedin/i, p.linkedin], [/github/i, p.github], [/^(website|portfolio|personal site)/i, p.website],
+      [/^(state|province)\b(?! (your|the|any|why|how|if|whether|what|which|when|in|reasons?|briefly)\b)/i, p.state], [/^country( code| ?\/ ?(region|territory))?$/i, p.country], [/^(zip|postal)/i, p.zip], [/linkedin/i, fullLink(p.linkedin)], [/github/i, fullLink(p.github)], [/^(website|portfolio|personal site)/i, fullLink(p.website)],
     ];
     const jobMap = [[/title/i, 'title'], [/^(company|employer)/i, 'company'], [/^location/i, 'location'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to'], [/description|^summary$/i, 'description']];
     const eduMap = [[/school|university|institution/i, 'school'], [/^degree/i, 'degree'], [/field of study|major|discipline/i, 'field'], [/gpa|overall result/i, 'gpa'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to']];
@@ -839,10 +870,16 @@ export class Harness {
     if (n.errors.length && n.buttons.some((b) => SUBMIT.test(b.text))) { this.log.status('refused'); return { ...this.view(n), state: 'refused', message: 'The site did not accept it. Show the user the errors.' }; }
     return { state: 'unclear', message: 'Submit was clicked but there was no confirmation. Ask the user to look. Do not try again.' };
   }
+  // After the person says they pressed Submit: looks at this form and at the ones filled before it.
+  async confirmSubmitted() {
+    for (const p of this.waiting()) { await p.quiet(); if ((await p.markSubmitted().catch(() => null))?.state === 'submitted') p.watching = null; }
+    const left = this.waiting().map((p) => p.job); const now = await this.markSubmitted(); const sent = this.sent.splice(0);
+    return { ...now, ...(sent.length ? { also_submitted: sent } : {}), ...(left.length ? { not_sent_yet: left } : {}) };
+  }
   async markSubmitted() {
     await this.browser();
     const s = await this.scan();
-    if (s.kind !== 'submitted') return { state: s.kind, message: 'No confirmation page yet.' };
+    if (s.kind !== 'submitted') return { state: s.kind, message: `No confirmation page yet for ${this.job || 'this job'}.` };
     await this.shot('after-submit.png'); this.log?.status('submitted');
     return { state: 'submitted', record: this.log?.dir };
   }

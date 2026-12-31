@@ -14,7 +14,7 @@ import { results, sentences, story, summary } from './results.js';
 import { facts, needsProof, saidBefore } from './facts.js';
 import { openJob, withLearned, fillLearned, autofillLearned, nextLearned } from './learn.js';
 import { addJobTools } from './jobs/tools.js';
-import { finishJob } from './jobs/batch.js';
+import { finishJob, nameJob } from './jobs/batch.js';
 import { read } from './jobs/files.js';
 import { searchTask } from './jobs/task.js';
 import { addTailorTools } from './tailor/tools.js';
@@ -55,16 +55,22 @@ async function getProfile({ resume }) {
   return { ...(saved ? { saved_profile: saved } : { empty: true }), shape: { ...PROFILE_EXAMPLE, resume: r.path }, resume_text: r.text, resume_links: r.links, message: next };
 }
 
+// Earlier pages are gone from view by now, so their blanks are listed from the log.
+const leftBlank = (h) => {
+  const all = Object.entries(h.log?.rec.pages || {}).flatMap(([page, list]) => list.filter((f) => f.required && !f.answer).map((f) => `${page === 'form' ? '' : `${page}: `}${f.question}`));
+  return all.length ? { required_but_blank: all } : {};
+};
 // Small models send true or 5 where the form wants words.
 const plain = (v) => (v === true ? 'Yes' : v === false ? 'No' : typeof v === 'number' ? String(v) : v);
-const lastPage = (v) => (!['review', 'last_page'].includes(v.state) ? v : { ...v, message: loadConfig().auto_submit
+const lastPage = (v, h) => (!['review', 'last_page'].includes(v.state) ? v : { ...v, ...leftBlank(h), message: loadConfig().auto_submit
   ? 'This is the last page. The user switched auto-submit on, so call submit. It checks everything first and stops if anything is off.'
-  : 'This is the last page. Nothing has been submitted. Tell the user what was left blank, and ask them to check everything in the Chrome window and press Submit there themselves. After they say they did, call confirm_submitted.' });
+  : 'This is the last page. Nothing has been submitted. Tell the user what was left blank, and ask them to check everything in the Chrome window and press Submit there themselves. After they say they did, call confirm_submitted. If more jobs are waiting, you can go on: this form stays open in its own tab.' });
 
 // Names, contact details, jobs and schools come from the profile or the person. A small model once made up "John Doe" here.
 const CONTACT = /^((legal|full|full legal|first|last|middle|given|family|legal first|legal last) )?name$|^surname$|^e-?mail( address)?$|^((mobile|cell|home) )?phone( number)?$|^((street|home) )?address( line \d)?$|^(city|state|province|county|zip|postal code|country)(\s*[/(,].*| code)?$|^linkedin( (url|profile|link))*$|^github( (url|profile|link))*$|^(website|portfolio|personal site)( url)?$/i;
 const ROW = /^((work )?experience|employment|education)\b.* \/ /i;
 const isFact = (id) => ROW.test(id) || CONTACT.test(id.split(' / ').at(-1).trim());
+const NOT_LISTED = 'Not filled. What the profile says is not one of the choices here. If it is optional, answer it with "" to leave it blank. Otherwise show the user the choices, and send the one they pick with its id in user_said.';
 // Fills from the profile first if the AI skipped that step, then keeps the AI's hands off those facts.
 async function fillSafely(h, answers, said, needsAutofill) {
   const auto = needsAutofill ? await autofillLearned(h) : null;
@@ -72,8 +78,8 @@ async function fillSafely(h, answers, said, needsAutofill) {
   for (const [id, v] of Object.entries(answers)) {
     if (!said.includes(id) && needsProof(id, v)) { kept.push({ id, why: 'Not filled. Neither the profile nor the user has mentioned this license or certificate. Ask the user, or call ask_later if they are not here.' }); continue; }
     if (!said.includes(id) && h.who[id] === 'you, saved earlier' && h.wanted[id] && norm(h.wanted[id].value) !== norm(v)) { kept.push({ id, why: 'Kept what the user confirmed before. If they want something else here, send it again with its id in user_said.' }); continue; }
-    if (said.includes(id) || !isFact(id)) { mine[id] = v; continue; }
-    if (h.who[id] !== 'your profile') kept.push({ id, why: 'Not filled. This fact is not in the saved profile, so only the user can give it. Ask them, then send it again with its id in user_said. Never make one up.' });
+    if (v === '' || said.includes(id) || !isFact(id)) { mine[id] = v; continue; }
+    if (h.who[id] !== 'your profile') kept.push({ id, why: h.trouble[id] ? NOT_LISTED : 'Not filled. This fact is not in the saved profile, so only the user can give it. Ask them, then send it again with its id in user_said. Never make one up.' });
     else if (norm(h.wanted[id]?.value ?? v) !== norm(v)) kept.push({ id, why: 'Kept what the saved profile says. If the user wants something else here, send it again with its id in user_said.' });
   }
   const out = await fillLearned(h, mine, said);
@@ -110,15 +116,18 @@ export function buildServer(h = new Harness(), { jobId, search } = {}) {
       const job = read('queue.json', {})[jobId];
       if (!job || jobKey(url) !== jobKey(job.url)) throw new Error('This run is for one job only. Open the url you were given.');
     }
-    autofilled = null; return see(await openJob(h, url));
+    autofilled = null; const v = await see(lastPage(await openJob(h, url), h));
+    if (h.job && h.log) nameJob(url, h.job); // a pasted link has no title until its page is open
+    const others = h.waiting().map((p) => p.job);
+    return others.length ? { ...v, waiting_in_chrome: others, note: `${others.length} filled ${others.length === 1 ? 'form is' : 'forms are'} still open in other tabs, waiting for the user to press Submit.${others.length >= 10 ? ' That is a lot of open tabs. Ask the user to go through them before you open more.' : ''}` } : v;
   });
   tool('get_questions', 'Read the questions on the page as it is now, for example after the user signs in.', {}, async () => see(await h.questions()));
   tool('autofill', 'Fill everything the saved profile already knows: contact details, work history, education, resume. Call it once on every page, before fill_answers. It adds rows for more jobs or schools by itself.', {}, autofill);
   tool('fill_answers', 'Fill many answers at once, for example {"answers": {"Have you worked here before?": "No", "Skills": ["Python", "SQL"]}}. Keys are question ids, copied exactly. If a question has options, copy one exactly. If it is a dropdown or search with no options shown, send your answer: a wrong one changes nothing and comes back with choices from the list. For a list inside groups write "Group > Choice". Everything under filled was read back from the page and is right.',
     { answers: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])), user_said: z.array(z.string()).optional().describe('The ids in this call that the user answered in their own words: anything marked ask_user, and any name, contact detail, job or school that is not in the profile. Never list one you worked out yourself.') },
     async ({ answers, user_said }) => { const first = autofilled !== page; const mine = Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, plain(v)])); const r = await fillSafely(h, mine, alone ? saidBefore(h.url, mine) : user_said || [], first); autofilled = page; return r; });
-  tool('next_page', 'Save this page to the log and go to the next one. Returns the new questions. Never submits.', {}, async () => see(lastPage(await nextLearned(h))));
-  const step = (v) => (v.questions ? see(lastPage(v)) : v);
+  tool('next_page', 'Save this page to the log and go to the next one. Returns the new questions. Never submits.', {}, async () => see(lastPage(await nextLearned(h), h)));
+  const step = (v) => (v.questions ? see(lastPage(v, h)) : v);
   tool('look_at_page', 'For a site OpenSubmit doesn\'t know, or when another tool gets stuck. Lists what is on the page now, with a number for each thing that can be clicked or typed in.',
     { picture: z.boolean().optional().describe('true to also get a picture of the page, if the list is not enough. Personal answers are blacked out'), at: z.number().int().optional().describe('the number of the thing the picture should show') }, async ({ picture, at }) => {
       const v = await step(await look(h));
@@ -128,7 +137,7 @@ export function buildServer(h = new Harness(), { jobId, search } = {}) {
   tool('page_action', 'Do one thing on the page: click thing number n, or put text in it. Returns the page as it is afterwards, with new numbers. It can\'t submit or sign in. For a button that opens a file window, send the word resume as text: the resume for this job is added.',
     { n: z.number().int().describe('The number from the last look_at_page or page_action'), text: z.string().optional().describe('What to type, or the option to pick in a list. Leave out to click'), user_said: z.boolean().optional().describe('true only if the user gave this answer in their own words') }, async (a) => step(await act(h, a)));
   tool('submit', 'Submit the application. Only works if the user switched auto-submit on themselves and nothing looks wrong.', {}, () => h.submit());
-  tool('confirm_submitted', 'After the user presses Submit themselves, record it.', {}, () => h.markSubmitted());
+  tool('confirm_submitted', 'After the user presses Submit themselves, record it.', {}, () => h.confirmSubmitted());
   tool('get_profile', 'The saved profile. To make or update it from a resume, pass the full path to the file (PDF, .docx, .txt).', { resume: z.string().optional() }, (a) => getProfile(alone ? {} : a));
   tool('save_profile', 'Check the profile, then save it once the user has seen it. The first call saves nothing: it returns what to show the user. Values you leave out keep what was saved before.',
     { profile: z.record(z.string(), z.any()).optional(), user_checked: z.boolean().optional().describe('true only after the user has seen show_user and said it is right') }, save);

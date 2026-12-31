@@ -25,7 +25,7 @@ export function resumeHtml(doc, p) {
   const css = `${style('cv-template.jake.html')}\n.project ul{padding-left:15px;margin-top:2px}`;
   return page(css, `<div class="page"><div class="header"><h1>${x(nameOf(p))}</h1><div class="contact-row">${contact(p).join('')}</div></div>${summary}${doc.educationFirst ? school + work : work + school}${doc.sections.filter((s) => s.kind !== 'summary').map(other).join('')}</div>`);
 }
-const squeeze = (degree, field) => (!degree || !field || /\bof\b/i.test(degree) ? ' ' : ' in ');
+const squeeze = (degree, field) => (!degree || !field || /\bof$/i.test(degree.trim()) ? ' ' : ' in ');
 
 export function letterHtml(text, p) {
   const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });

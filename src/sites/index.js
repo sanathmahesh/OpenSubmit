@@ -84,19 +84,55 @@ const country = (s) => { const n = norm(String(s).replace(/\(?\+\d[\d -]*\)?\s*$
 
 export const isLocation = (label) => /^(current |your )?location( \(city\))?$|^(localisation|lieu|wohnort|standort|ubicación|localização|localidad)( \((ville|stadt|ciudad|cidade)\))?$/i.test(label);
 const isPlace = (label) => isLocation(label) || /^city$/i.test(label);
+const isState = (label) => /^(state|province)( ?\/ ?(state|province|region|territory))?\W*$/i.test(label);
+const isDegree = (label) => /^(type of |level of |highest )?degree( (type|level|name|earned|received|obtained))?\W*$/i.test(label);
 const isCountry = (label) => /^country( code)?$/i.test(label);
 export const locationOf = (p) => [p.city, p.state].filter(Boolean).join(', ');
 
-// The same place or country written another way ("PA" and "Pennsylvania") is a match. A different one never is.
+// "Pennsylvania (PA)", "US-PA" and "PA" all name one state. Two different names in one choice name none.
+const stateIn = (o) => {
+  const parts = String(o).split(/[-\u2013\u2014(),]/).map(norm).filter((x) => x && !/^(us|usa|united states)$/.test(x));
+  const all = new Set(parts.map((x) => STATES.find(([full, ab]) => x === full || x === ab)?.[0]));
+  return all.size === 1 ? { name: [...all][0], coded: parts.every((x) => x.length === 2) } : {};
+};
+// The level of a degree, and what it is "of". Only finished degrees of one clear level: "Bachelor's or higher" and "Some college" are none.
+const LEVELS = { associate: /\bassociates?\b/i, bachelor: /\bbachelors?\b/i, master: /\bmasters?\b/i, doctorate: /\b(doctorate|doctor of philosophy)\b/i };
+const SHORT = { AA: ['associate', 'arts'], BS: ['bachelor', 'science'], BSC: ['bachelor', 'science'], BA: ['bachelor', 'arts'], BBA: ['bachelor', 'business administration'], BENG: ['bachelor', 'engineering'], BE: ['bachelor', 'engineering'], BFA: ['bachelor', 'fine arts'], MS: ['master', 'science'], MSC: ['master', 'science'], MA: ['master', 'arts'], MBA: ['master', 'business administration'], MENG: ['master', 'engineering'], MFA: ['master', 'fine arts'], PHD: ['doctorate', 'philosophy'] };
+const degreeIn = (x) => {
+  const t = String(x).replace(/['\u2019]/g, '').replace(/\./g, '');
+  if (/\b(some|or|in progress|pursuing|candidate|current(ly)?|expected|incomplete|not|no|higher|above|equivalent|post|pre|double|dual|joint)\b/i.test(t)) return {};
+  const said = Object.entries(LEVELS).filter(([, re]) => re.test(t)).map(([l]) => l);
+  const short = (t.match(/\b[A-Z][A-Za-z]{1,3}\b/g) || []).map((w) => SHORT[w.toUpperCase()]).filter(Boolean);
+  const levels = new Set([...said, ...short.map(([l]) => l)]);
+  const of = new Set([t.match(/\bof (fine arts|business administration|applied science|\w+)/i)?.[1].toLowerCase(), ...short.map(([, k]) => k)].filter(Boolean));
+  return levels.size === 1 && of.size < 2 ? { level: [...levels][0], of: [...of][0] } : {};
+};
+// "Bachelor of Science" is a "BS", or a plain "Bachelor's Degree" where the list has nothing closer. It is never a "Bachelor of Arts".
+function pickDegree(want, options) {
+  const w = degreeIn(want); if (!w.level) return [];
+  const level = options.map((o) => ({ o, ...degreeIn(o) })).filter((d) => d.level === w.level);
+  const exact = w.of ? level.filter((d) => d.of === w.of) : [];
+  return (exact.length ? exact : level.filter((d) => !d.of)).map((d) => d.o);
+}
+
+// The same place, country, state or degree written another way ("PA" and "Pennsylvania") is a match. A different one never is.
 export function pickPlace(label, want, options) {
   let hits = [];
   if (isPlace(label)) {
     const w = String(want).split(',').map((x) => x.trim()).filter(Boolean);
     if (w.length < 2) return null; // a city name alone is not enough to know which one
     hits = options.filter((o) => { const g = o.split(',').map((x) => x.trim()); return norm(g[0]) === norm(w[0]) && region(g[1] || '') === region(w[1]) && (!w[2] || !g[2] || country(g[2]) === country(w[2])); });
-  } else if (isCountry(label)) hits = options.filter((o) => country(o) === country(want));
+  } else if (isState(label)) {
+    // Two letters alone mean a US state only in a list of US states: WA is also in Australia.
+    const all = options.map((o) => ({ o, ...stateIn(o) })); const american = all.filter((x) => x.name).length >= 10;
+    hits = all.filter((x) => x.name && x.name === region(want) && (!x.coded || american)).map((x) => x.o);
+  } else if (isDegree(label)) hits = pickDegree(want, options);
+  else if (isCountry(label)) hits = options.filter((o) => country(o) === country(want));
   return hits.length === 1 ? hits[0] : null;
 }
+
+// What to type to find it. A list of full names finds nothing for "PA".
+export const toType = (label, want) => (isPlace(label) ? want.split(',')[0] : isState(label) ? region(want) : want);
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // Greenhouse asks for the month and the year of a date in separate boxes.
@@ -134,7 +170,7 @@ async function fillListOnce(h, f, value, pick) {
     const typing = (await input.count()) > 0 && (await input.isEditable().catch(() => false)); // some lists cannot be typed in
     if (!o && typing) {
       const before = options.join('|');
-      const typed = isPlace(f.label) ? want.split(',')[0] : want;
+      const typed = toType(f.label, want);
       await input.fill(''); await input.pressSequentially(typed, { delay: 25 });
       for (let i = 0, last = null; i < 25 && !o; i++) {
         await h.page.waitForTimeout(200);

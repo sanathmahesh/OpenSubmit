@@ -16,6 +16,12 @@ Press Enter to skip any of them. You can change every answer later.
 
 You still step in for a CAPTCHA, a code sent to your phone, or a sign-up page that asks something new. If the CAPTCHA is part of the form, everything else is filled in first and it is left for the end.
 
+## Several jobs at once
+
+Paste as many links as you like. With auto-submit off, each filled form stays open in its own Chrome tab while your AI goes on to the next one. Check each tab and press Submit there. OpenSubmit notices which ones you sent.
+
+Keep your AI app open until you have sent them, because closing it closes Chrome too. If that happens, ask your AI to open the job again, and it fills the form in again. For jobs you pasted as a list or found with a search, `opensubmit finish` does this without an AI.
+
 ## Sites it doesn't know
 
 OpenSubmit has special support for Workday, Greenhouse, Lever, Ashby and Workable. Support for SmartRecruiters and iCIMS is new, and no real form has been filled on either yet. On any other site, your own AI finds its way: it gets a numbered list of what's on the page and picks what to click, one step at a time, until it reaches the form. If that leads to a site OpenSubmit knows, the usual way takes over.

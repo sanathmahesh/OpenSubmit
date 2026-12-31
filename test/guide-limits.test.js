@@ -16,7 +16,9 @@ let site; let h;
 const sent = () => h.page.evaluate(() => window.__sent);
 const find = (v, name, about) => { const t = (v.now || v).things.find((x) => x.name === name && (!about || x.about === about)); assert.ok(t, `${name} is listed`); return t; };
 const click = async (name, about, more = {}) => act(h, { n: find(await look(h), name, about).n, ...more });
-const toForm = async (at = '/job') => { await h.open(site.url + at); const r = await click('Join us in this role'); assert.equal(r.state, 'form', JSON.stringify(r).slice(0, 300)); return r; };
+// Each test starts on an empty form, not the one an earlier test left open in its tab.
+const fresh = () => { h.started = false; h.parked = []; };
+const toForm = async (at = '/job') => { fresh(); await h.open(site.url + at); const r = await click('Join us in this role'); assert.equal(r.state, 'form', JSON.stringify(r).slice(0, 300)); return r; };
 
 before(async () => {
   site = await start(); h = new Harness();
