@@ -31,6 +31,14 @@ The AI decides what to say. Plain code does the clicking, typing and checking.
 | `src/learn.js` | Remembers which steps worked on a site, as fingerprints only |
 | `src/facts.js` | Asks the person once for facts the profile lacks, and lets the job wait |
 | `src/rules.js` | Decides which questions only the person can answer |
+| `src/standing.js` | The answers saved during setup, and which terms boxes the standing OK covers |
+| `src/sites/` | One small file for each job site whose forms need extra help |
+| `src/signin.js`, `src/accounts.js` | Spots sign-in pages, and makes accounts with passwords kept in the keychain |
+| `src/mail.js` | Reads emailed sign-in codes, if the person connected an inbox |
+| `src/safety.js` | Which links may open and which files may be uploaded |
+| `src/jobs/` | Finds jobs, scores them and works through the list |
+| `src/tailor/` | Fits the resume to a job, and checks that nothing was added |
+| `src/vendor/` | Code copied from career-ops. Don't edit it by hand |
 | `src/store.js` | Keeps the profile, saved answers, settings and log |
 | `src/resume.js` | Gets the words out of a PDF or Word resume |
 | `src/profile.js` | Checks a profile against the resume before it's saved |
@@ -77,4 +85,4 @@ A change that weakens one of these won't be merged, even if it makes a form work
 
 ## Pull requests
 
-Keep each one to a single change, include a test, and only write in the README what you've actually tried.
+Keep each one to a single change, include a test, and only write in the README and [docs](docs) what you've actually tried. Proof goes in [docs/tested.md](docs/tested.md).
