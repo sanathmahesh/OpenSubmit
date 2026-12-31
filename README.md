@@ -86,7 +86,8 @@ Everything is in one folder on your computer, `.opensubmit` in your home folder:
 | What | Where |
 | --- | --- |
 | Your profile | `profile.json` |
-| Answers to ordinary questions, so you aren't asked twice | `answers.json` |
+| Answers to ordinary questions. Ones you gave or confirmed are reused, ones your AI worked out wait for you to check | `answers.json` |
+| How each application went. See it with `~/.opensubmit/opensubmit results` | `jobs/results.json` |
 | What you told it that isn't in your resume, and questions still waiting for you | `jobs/facts.json`, `jobs/questions.json` |
 | The steps that worked on each site | `jobs/learned.json` |
 | Your visa, salary and personal answers. Change them with `~/.opensubmit/opensubmit answers` | `standing.json` |

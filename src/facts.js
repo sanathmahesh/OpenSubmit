@@ -13,7 +13,7 @@ const idOf = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 8
 const keyOf = (url) => { try { return jobKey(url); } catch { return url; } };
 
 // Only true for one job or company, so never kept as a fact about the person.
-const ONE_JOB = /\b(this|your|our) (job|role|position|company|team|hospital|store|school|firm|organi[sz]ation)\b|\b(worked|employed|interviewed|applied)\b.*\b(at|by|for|with|before|here)\b|\bwhy\b/i;
+export const ONE_COMPANY = /\b(this|your|our) (job|role|position|company|team|hospital|store|school|firm|organi[sz]ation)\b|\b(worked|employed|interviewed|applied)\b.*\b(at|by|for|with|before|here)\b|\bwhy\b/i;
 
 export const facts = () => Object.values(read(FACTS, {})).map(({ question, answer }) => ({ question, answer }));
 export const factFor = (label) => read(FACTS, {})[norm(label)]?.answer;
@@ -33,7 +33,7 @@ export function askLater({ url, title = '', company = '', questions }) {
       const have = factFor(question);
       if (have !== undefined) { known.push({ question, answer: have }); continue; }
       // A question about a visa, pay or terms is answered for one job at a time.
-      const once = needsPerson(question) || ONE_JOB.test(question);
+      const once = needsPerson(question) || ONE_COMPANY.test(question);
       const id = idOf(norm(question) + (once ? key : ''));
       const at = w[id] ||= { question, jobs: [], once, asked_at: Date.now() };
       delete at.answer; delete at.answered_at;
@@ -83,7 +83,7 @@ export function saveAnswers(given) {
 // Visa, pay and similar questions that a setup answer could cover from now on. The wording has to pass the same exact match as on a form.
 const KEEP = { work_authorization: ['Yes', 'No'], sponsorship: ['Yes', 'No'], relocation: ['Yes', 'No'], background_check: ['Yes', 'No'], salary: ['1'] };
 export function keepable(question, saved = loadStanding()) {
-  if (!saved.country || ONE_JOB.test(question)) return null;
+  if (!saved.country || ONE_COMPANY.test(question)) return null;
   const covers = (key) => KEEP[key].every((v) => standingAnswer({ label: question, type: 'text' }, { country: saved.country, [key]: v }) === v);
   const key = Object.keys(KEEP).find(covers);
   // "No, I don't need a visa today" says nothing about later, and the setup answer covers both.

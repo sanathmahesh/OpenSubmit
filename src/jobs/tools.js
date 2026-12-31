@@ -62,6 +62,7 @@ export function addJobTools(tool, h, { alone = false } = {}) {
       // Asked and answered once already. Asking again in other words could go on every day.
       if (alone && j.state && jobAnswers(h.url).asked) return { message: 'The person already answered questions for this job once. Use those answers. If more is needed, call finish_job with "needs_user" and say what in the note.' };
       const r = askLater({ url: h.url, title: j.title || h.job, company: j.company, questions });
+      if (r.waiting.length) h.result?.stopped('waiting for your answer', questions.join('; '));
       if (!r.waiting.length) return { ...r, message: r.already_known ? 'Nothing to wait for. Use the answers in already_known.' : 'Nothing was saved.' };
       return { ...r, in_batch: Boolean(putAside(h.url)), message: alone ? 'Saved. This job waits for the answers. Stop here.' : 'Saved. Go on with the next job. Ask the user everything in one message at the end, then call save_answers.' };
     });

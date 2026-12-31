@@ -121,6 +121,7 @@ const value = (q, v) => (q?.type === 'choices' || (q?.type === 'search' && v.inc
 export async function applyLocally(url, { say, ask, model, url: at, harness: h = new Harness(), away = false, ai = true, earlier = {} }) {
   if (away) ask = async () => '';
   const m = ai ? await findModel({ url: at, model }) : null;
+  h.ai = m ? m.model : 'no AI'; h.alone = away;
   if (m) say(`Using ${m.model} at ${m.base}${m.ids.length > 1 && !model ? ` (pick another with --model: ${m.ids.join(', ')})` : ''}`);
   const yes = async (q) => /^y(es)?$/i.test((await ask(`${q} (y/n) `)).trim());
 
@@ -193,7 +194,7 @@ export async function fillPage(m, h, say, ask, earlier = {}) {
   const open = v.questions.filter((q) => !q.value && !tried.has(q.id) && q.type !== 'file' && !/^(Work Experience|Education)\b.* \/ /.test(q.id));
   const forAi = open.filter((q) => !q.ask_user);
   const before = earlier[v.page || 'form'] || {};
-  let answers = Object.fromEntries(forAi.filter((q) => (before[q.id] ?? q.answer_used_before) !== undefined).map((q) => [q.id, before[q.id] ?? q.answer_used_before]));
+  let answers = Object.fromEntries(forAi.filter((q) => (before[q.id] ?? q.confirmed_answer) !== undefined).map((q) => [q.id, before[q.id] ?? q.confirmed_answer]));
   const fresh = forAi.filter((q) => !(q.id in answers));
   if (m && fresh.length) { say(`Asking ${m.model} about ${fresh.length} question${fresh.length > 1 ? 's' : ''}...`); answers = { ...answers, ...Object.fromEntries(Object.entries(await answerQuestions(m, fresh, profile, v.job)).filter(([id, a]) => !needsProof(id, a))) }; }
 

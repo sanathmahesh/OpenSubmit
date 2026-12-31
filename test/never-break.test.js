@@ -90,7 +90,7 @@ test('the AI can never fill a password or code box, and the profile never holds 
     assert.equal(await h.page.locator('#a').inputValue(), '');
   }
   store.saveProfile({ first_name: 'A', password: 'hunter2', logins: [{ site: 'x', userPassword: 'hunter2', otp: 'hunter2' }], gender: 'hunter2', date_of_birth: 'hunter2' });
-  store.rememberAnswer({ type: 'text', label: 'Password' }, 'hunter2');
+  (await import('../src/answers.js')).rememberAnswer({ type: 'text', label: 'Password' }, 'hunter2', { confirmed: true });
   assert.equal(store.loadProfile().first_name, 'A'); assert.doesNotMatch(disk(), /hunter2/);
 });
 

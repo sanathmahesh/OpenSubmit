@@ -6,7 +6,7 @@ const GROUPS = [['All', null], ['Not sent', ['unfinished', 'ready', 'unclear', '
 const date = (t) => (t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const when = (t) => (t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
-let data = { applications: [], questions: [], runs: [], statuses: [] }; let seen = ''; let group = 'All'; let openId = null; let typing = false;
+let data = { applications: [], questions: [], runs: [], to_check: [], results: [], statuses: [] }; let seen = ''; let group = 'All'; let openId = null; let typing = false;
 
 const notice = (text) => { $('#notice').textContent = text; $('#notice').hidden = !text; };
 const lost = (text) => { $('#main').hidden = true; $('#add-open').hidden = true; notice(`${text} To open it again, run "opensubmit tracker" in a terminal, or ask your AI to show your applications.`); };
@@ -38,9 +38,17 @@ function draw() {
   $('#waiting ul').replaceChildren(
     ...data.questions.map((q) => el('li', {}, el('strong', { textContent: q.question }), q.options.length ? el('div', { textContent: `Choices: ${q.options.join(', ')}` }) : '', el('div', { className: 'soft', textContent: `${q.why ? `${q.why} ` : ''}${data.can_answer ? '' : 'Tell your AI the answer.'}${q.jobs.length ? ` Needed for ${q.jobs.join('; ')}.` : ''}`.trim() }), data.can_answer ? answerForm(q) : '')),
     ...waiting.map((a) => el('li', {}, el('strong', { textContent: name(a) }), el('div', { textContent: a.waiting }), a.url ? el('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open the job' }) : '')));
+  $('#check').hidden = !data.to_check.length; $('#check ul').replaceChildren(...data.to_check.map(checkForm));
+  $('#results').hidden = !data.results.length; $('#results').replaceChildren(el('h2', { textContent: 'How it is going' }), ...data.results.map((t) => el('p', { textContent: t })));
   $('#filters').replaceChildren(...GROUPS.map(([label, of]) => [label, data.applications.filter((a) => !of || of.includes(a.status)).length]).filter(([label, n]) => n || label === 'All' || label === group)
     .map(([label, n]) => { const b = el('button', { type: 'button', textContent: `${label} ${n}`, onclick: () => { group = label; draw(); } }); b.setAttribute('aria-pressed', String(label === group)); return b; }));
   drawList();
+}
+function checkForm(c) {
+  const box = el('textarea', { value: c.answer, rows: c.answer.length > 90 ? 4 : 1, maxLength: 5000, oninput: () => { typing = true; } }); box.setAttribute('aria-label', c.question);
+  const send = (ok) => attempt(async () => { await call('/api/check', { id: c.id, ok, answer: box.value, was: c.answer }); typing = false; await refresh(true); });
+  return el('li', {}, el('strong', { textContent: c.question }), c.job ? el('div', { className: 'soft', textContent: `Used for ${c.job}` }) : '', box,
+    el('div', { className: 'row' }, el('button', { type: 'button', textContent: 'Right, use it again', onclick: send(true) }), el('button', { type: 'button', textContent: 'Never reuse', onclick: send(false) }), el('span', { className: 'soft', textContent: 'If it is wrong, fix it first.' })));
 }
 function answerForm(q) {
   const box = el(q.options.length ? 'select' : 'input', { required: true, name: 'value' }, q.options.map((o) => el('option', { value: o, textContent: o }))); box.setAttribute('aria-label', q.question); box.oninput = () => { typing = true; };
@@ -82,6 +90,7 @@ function detail(d) {
   const head = (t) => el('h3', { textContent: t });
   return [
     el('p', { className: 'soft', textContent: `${NAMES[d.status] || d.status} since ${date(d.since)}${d.set_by ? `, from ${d.set_by}` : ''}.` }),
+    ...(d.went.length ? [head('How it went'), ...d.went.map((t) => el('p', { textContent: t }))] : []),
     d.url ? el('p', {}, el('a', { href: d.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open the job' })) : '',
     head('Note'), note, save,
     ...(docs.length ? [head('Files made for this job'), ...docs.map((f) => el('p', {}, el('button', { type: 'button', textContent: `Download ${f.kind}: ${f.name}`, onclick: attempt(async () => { const u = URL.createObjectURL(await get(f)); el('a', { href: u, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(u), 10000); }) })))] : []),

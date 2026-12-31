@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { decide, toCheck } from '../answers.js';
+import { sentences } from '../results.js';
 import { addApplication, details, fileOf, list, questions, runs, setStatus, STATUSES } from './data.js';
 
 const asset = (n) => fs.readFileSync(new URL(n, import.meta.url));
@@ -44,7 +46,7 @@ export async function startTracker() {
     const q = u.searchParams; const at = `${req.method} ${u.pathname}`;
     if (at === 'GET /api/list') {
       const f = await facts();
-      return send(200, { applications: list(), questions: questions().map((x) => ({ ...x, keep_for: (x.once && f?.keepable?.(x.question)?.country) || '' })), runs: runs(), statuses: STATUSES, can_answer: !!f?.answerQuestion });
+      return send(200, { applications: list(), questions: questions().map((x) => ({ ...x, keep_for: (x.once && f?.keepable?.(x.question)?.country) || '' })), runs: runs(), to_check: toCheck(), results: sentences(), statuses: STATUSES, can_answer: !!f?.answerQuestion });
     }
     if (at === 'GET /api/application') { const d = details(q.get('id')); return d ? send(200, d) : no(404, 'Not found'); }
     if (at === 'GET /api/file') {
@@ -53,6 +55,7 @@ export async function startTracker() {
     }
     if (at === 'POST /api/status') { const b = await body(req); const r = setStatus(String(b.id), { status: b.status, note: b.note }); return send(r.saved ? 200 : 400, r); }
     if (at === 'POST /api/add') { const { url, title, company, status, on } = await body(req); const r = addApplication({ url, title, company, status, on }); return send(r.saved ? 200 : 400, r); }
+    if (at === 'POST /api/check') { const { id, ok, answer, was } = await body(req); const r = decide(String(id), { ok: ok === true, answer, was }); return send(r.saved ? 200 : 400, r); }
     if (at === 'POST /api/answer') {
       const { id, value, keep } = await body(req); const text = String(value ?? '').trim();
       if (!text || !questions().some((x) => x.id === id)) return no(400, text ? 'That question is no longer open.' : 'Type an answer first.');

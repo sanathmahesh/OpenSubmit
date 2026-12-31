@@ -30,6 +30,8 @@ The AI decides what to say. Plain code does the clicking, typing and checking.
 | `src/guide.js` | For sites it doesn't know: shows the AI what's on the page, and decides which clicks are allowed |
 | `src/learn.js` | Remembers which steps worked on a site, as fingerprints only |
 | `src/facts.js` | Asks the person once for facts the profile lacks, and lets the job wait |
+| `src/answers.js` | Answers to ordinary questions: confirmed ones are reused, guesses wait to be checked |
+| `src/results.js` | How each application went, and the summary |
 | `src/rules.js` | Decides which questions only the person can answer |
 | `src/standing.js` | The answers saved during setup, and which terms boxes the standing OK covers |
 | `src/sites/` | One small file for each job site whose forms need extra help |

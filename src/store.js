@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { SECRET } from './signin.js';
-import { isPersonal, needsPerson, norm } from './rules.js';
+import { isPersonal, norm } from './rules.js';
 import { isJobSite } from './safety.js';
 import { everyApplication } from './tracker/data.js';
 
@@ -51,18 +51,6 @@ export const saveAccounts = (a) => writeJson(file('accounts.json'), a);
 
 export const loadConfig = () => ({ auto_submit: false, auto_login: false, ...readJson('config.json', {}) });
 export const saveConfig = (c) => writeJson(file('config.json'), { ...loadConfig(), ...c });
-
-// Remembers answers to ordinary questions so nobody is asked twice.
-// Sensitive questions are never remembered.
-// Nor are answers that are only true for one company, such as "Have you worked here before?".
-const ONE_JOB = /\b(here|us|our|this (job|role|position|company|team|opening|opportunity))\b|\b(worked|employed|interviewed|applied)\b.*\b(at|by|for|with|before|previously)\b|\bwhy\b.*\b(want|interested|join|work|apply)|cover letter/i;
-export const savedAnswer = (f) => (needsPerson(f) || ONE_JOB.test(f.label) ? undefined : readJson('answers.json', {})[norm(f.label)]);
-export const rememberAnswer = (f, value) => {
-  if (needsPerson(f) || isSecret(f) || ONE_JOB.test(f.label) || value === '' || value == null) return;
-  const a = readJson('answers.json', {});
-  a[norm(f.label)] = value;
-  writeJson(file('answers.json'), a);
-};
 
 // One folder per application: exactly what was asked, what was answered and who answered it.
 const slug = (s) => norm(s).replace(/ /g, '-').slice(0, 60) || 'job';

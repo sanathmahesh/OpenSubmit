@@ -24,5 +24,6 @@ Nothing is listed as working here unless someone tried it. If you try something 
 | A scheduled run with the real Claude Code and Codex programs | Partly. They worked through a practice form with nobody there, with a pretend model giving set answers. Not yet with a signed-in account |
 | The applications page | Yes, in Chrome on Linux with made-up applications, including another website trying to read it. Opening it from an AI, or on a Mac or Windows, is not tried by hand yet |
 | Sending a real application | Not yet |
+| Counting how each application went, and noticing when you correct or submit in Chrome | Yes, on the practice form. Not yet on a real application |
 | Installing on Windows, and filling the practice form there | Yes, by automatic tests. Nobody has used it on their own Windows computer yet |
 | Installing on a Mac, and filling the practice form there | Yes, by automatic tests. Nobody has told us how it went on their own Mac yet |
