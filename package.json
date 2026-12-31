@@ -7,7 +7,7 @@
   "repository": { "type": "git", "url": "git+https://github.com/sanathmahesh/OpenSubmit.git" },
   "homepage": "https://github.com/sanathmahesh/OpenSubmit#readme",
   "bugs": "https://github.com/sanathmahesh/OpenSubmit/issues",
-  "keywords": ["mcp", "job-application", "workday", "claude-code", "codex", "ollama", "local-llm"],
+  "keywords": ["mcp", "job-application", "workday", "claude-code", "codex", "antigravity", "ollama", "local-llm"],
   "bin": { "opensubmit": "src/cli.js" },
   "engines": { "node": ">=22" },
   "scripts": { "test": "node --test" },

@@ -13,7 +13,7 @@ const KEEP = 3000;
 const clip = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const SITES = { 'myworkdayjobs.com': 'Workday', 'myworkdaysite.com': 'Workday', 'myworkday.com': 'Workday', 'workday.com': 'Workday', 'greenhouse.io': 'Greenhouse', 'lever.co': 'Lever', 'ashbyhq.com': 'Ashby', 'workable.com': 'Workable', 'smartrecruiters.com': 'SmartRecruiters', 'icims.com': 'iCIMS', 'taleo.net': 'Taleo' };
 const siteOf = (url) => { try { const h = new URL(url).hostname; return SITES[owner(h)] || h.replace(/^www\./, ''); } catch { return ''; } };
-const aiName = (n) => (/claude-code/i.test(n) ? 'Claude Code' : /codex/i.test(n) ? 'Codex' : /^claude/i.test(n) ? 'Claude' : clip(n, 60)) || 'unknown AI';
+const aiName = (n) => (/claude-code/i.test(n) ? 'Claude Code' : /codex/i.test(n) ? 'Codex' : /antigravity/i.test(n) ? 'Antigravity' : /^claude/i.test(n) ? 'Claude' : clip(n, 60)) || 'unknown AI';
 // Keeping count must never stop an application, so a full disk or a busy file is let go.
 const quietly = (fn) => { try { return fn(); } catch { return undefined; } };
 

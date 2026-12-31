@@ -8,7 +8,7 @@
 
 You give your AI a job link. OpenSubmit opens it in Chrome on your computer, fills in what it knows from your resume, has your AI answer the rest, and reads every box back to check it. You look it over and press Submit.
 
-It's free, and it uses the AI you already have: Claude Code, Codex, or a model running on your own computer.
+It's free, and it uses the AI you already have: Claude Code, Codex, Google Antigravity, or a model running on your own computer.
 
 > **Early version.** It has filled in real forms on Workday, Greenhouse, Lever, Ashby and Workable, with made-up details, right up to Submit. Nobody has sent a real application with it yet, so read everything before you do. See [what has been tested](docs/tested.md).
 
@@ -25,7 +25,7 @@ Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:
 npx --allow-remote=all https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz setup
 ```
 
-If it asks "Ok to proceed?", type `y`. Setup connects Claude Code and Codex if you have them, asks for your resume, and asks the questions most forms repeat. Press Enter to skip any of them.
+If it asks "Ok to proceed?", type `y`. Setup connects Claude Code, Codex and Antigravity if you have them, asks for your resume, and asks the questions most forms repeat. Press Enter to skip any of them.
 
 <details>
 <summary>Or install from a copy of the code</summary>
@@ -44,7 +44,7 @@ OpenSubmit is not on npm yet, so `npx opensubmit` won't work.
 
 ## Your first application
 
-**With Claude Code or Codex.** Open a new terminal, start `claude` or `codex`, and say these one at a time:
+**With Claude Code, Codex or Antigravity.** Open a new terminal, start `claude`, `codex` or `agy` (or open the Antigravity app, and [allow OpenSubmit's tools](docs/applying.md#use-antigravity) when it asks), and say these one at a time:
 
 1. **"Set up my OpenSubmit profile from my resume."** It shows you what it found. Nothing is saved until you say it's right.
 2. **"Use OpenSubmit to apply to this job: (link)"** Chrome opens and the form fills in. If a question needs you, it asks. You can also paste many links at once, and it works through them one by one.
@@ -94,7 +94,7 @@ Everything is in one folder on your computer, `.opensubmit` in your home folder:
 | Every application: questions, answers, who answered, and a picture | `applications/` |
 | Chrome's sign-ins for job sites | `browser/` |
 
-OpenSubmit has no server and sends us nothing. If you use Claude Code or Codex, that AI sees your resume, profile and the questions, the same as anything else you show it. With a local model they stay on your computer.
+OpenSubmit has no server and sends us nothing. If you use Claude Code, Codex or Antigravity, that AI sees your resume, profile and the questions, the same as anything else you show it. With a local model they stay on your computer.
 
 Answers about gender, race, disability and veteran status are left out of the log and blacked out in the pictures. The rest is private too, so don't share this folder or post pictures from it.
 
@@ -122,7 +122,7 @@ To see what you've applied to and anything that looks off:
 
 1. If you set up daily runs or connected an inbox, run `~/.opensubmit/opensubmit schedule off` and `~/.opensubmit/opensubmit mail off`.
 2. If it made accounts for you, `~/.opensubmit/opensubmit accounts` lists them. Their passwords are in your keychain under "OpenSubmit", so save the ones you want to keep.
-3. Run `claude mcp remove --scope user opensubmit` or `codex mcp remove opensubmit`.
+3. Run `claude mcp remove --scope user opensubmit` or `codex mcp remove opensubmit`. For Antigravity, run `agy mcp remove opensubmit`, or delete `opensubmit` from `.gemini/config/mcp_config.json` in your home folder.
 4. Delete the `.opensubmit` folder. That deletes your profile and your log too.
 
 ## Help out

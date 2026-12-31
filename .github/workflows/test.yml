@@ -25,7 +25,7 @@ jobs:
         with: { node-version: '${{ matrix.node }}', cache: npm }
       - run: npm ci
       - run: npm test
-  # Installs the way a person would, with the real Claude Code and Codex. Neither needs an account for this.
+  # Installs the way a person would, with the real Claude Code, Codex and Antigravity. None needs an account for this.
   install:
     strategy:
       fail-fast: false
@@ -39,6 +39,12 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - name: The real Antigravity command line, one fixed version (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o agy.tar.gz https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.6-5246849309868032/linux-x64/cli_linux_x64.tar.gz
+          echo "8a08c31c539213dea27050f72fc2cb040c22c98c7ad16a21d3c392b6fd76a163  agy.tar.gz" | sha256sum -c
+          mkdir -p ~/.local/bin && tar xzf agy.tar.gz antigravity && mv antigravity ~/.local/bin/agy && rm agy.tar.gz
       # Nobody there, no account: the real programs work through a practice form with a pretend model behind them.
       - run: npm ci
       - name: A scheduled run, and this computer's own scheduler
@@ -56,6 +62,8 @@ jobs:
           hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
           (echo "$hello"; sleep 5) | node ~/.opensubmit/app/node_modules/opensubmit/src/cli.js mcp | grep '"name":"opensubmit"'
       - run: codex mcp list | tee codex.txt && grep "opensubmit.*enabled" codex.txt
+      - if: runner.os == 'Linux'
+        run: ~/.local/bin/agy mcp list | tee agy.txt && grep "opensubmit.*enabled.*cli.js mcp" agy.txt
       - run: grep "tool_timeout_sec = 900" ~/.codex/config.toml
       - name: The short command (Mac and Linux)
         if: runner.os != 'Windows'

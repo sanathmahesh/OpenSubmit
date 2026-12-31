@@ -31,7 +31,7 @@ If the person connects a Gmail inbox, OpenSubmit reads emailed sign-in codes and
 
 **Your keychain: only its own entries.** It asks the keychain for one entry at a time, by name, under the service name "OpenSubmit": the passwords it made or you gave it, and the Gmail app password if you connected an inbox. It has no code that lists the keychain or asks for another app's entry. Chrome, not OpenSubmit, also uses its own "Chrome Safe Storage" key there to lock its cookies.
 
-**Files.** The code reads its own folder, the settings of Claude Code and Codex when setup connects to them, your resume, and a file you or your AI name: a resume to read, a saved email, or a file to upload. It only uploads documents and pictures, and nothing from a hidden folder, whatever the AI says. The AI app itself, such as Claude Code, has its own access to your files, with its own permission settings.
+**Files.** The code reads its own folder, the settings of Claude Code, Codex and Antigravity when setup connects to them, your resume, and a file you or your AI name: a resume to read, a saved email, or a file to upload. It only uploads documents and pictures, and nothing from a hidden folder, whatever the AI says. The AI app itself, such as Claude Code, has its own access to your files, with its own permission settings.
 
 **What is still a risk.** The AI tells OpenSubmit when an answer was yours. While you use it yourself, a job page that fools the AI could make it say so wrongly, so read an application before it is sent. In daily runs code decides that, not the AI. And any program running as you can do what you can do, which includes your AI if you let it run any command.
 

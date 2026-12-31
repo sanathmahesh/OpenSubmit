@@ -15,6 +15,7 @@ let dir;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "open submit o'rao "));
   Object.assign(process.env, { OPENSUBMIT_HOME: path.join(dir, 'home'), CODEX_HOME: path.join(dir, 'codex') });
+  process.env.HOME = dir; process.env.USERPROFILE = dir; // so it never touches this computer's own Antigravity
   for (const d of ['home', 'codex', 'bin']) fs.mkdirSync(path.join(dir, d));
 });
 afterEach(() => { for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k]; Object.assign(process.env, keep); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -61,9 +62,23 @@ test('Claude Code and Codex are given the full path to OpenSubmit', () => {
   const claude = fake('claude'); const codex = fake('codex');
   process.env.PATH = path.join(dir, 'bin') + path.delimiter + path.dirname(process.execPath);
   const { done } = setup.connect(cli);
-  assert.deepEqual(done.map((d) => [d.name, d.ok]), [['Claude Code', true], ['Codex', true]]);
+  assert.deepEqual(done.filter((d) => d.name !== 'Antigravity').map((d) => [d.name, d.ok]), [['Claude Code', true], ['Codex', true]]);
   const c = claude().at(-1); assert.deepEqual(c.slice(0, 6), ['mcp', 'add', '--scope', 'user', 'opensubmit', '--']); assert.deepEqual(c.slice(-2), [cli, 'mcp']);
   const x = codex().at(-1); assert.deepEqual(x.slice(0, 4), ['mcp', 'add', 'opensubmit', '--']); assert.deepEqual(x.slice(-2), [cli, 'mcp']);
+});
+
+test('Antigravity is connected through its own settings file, and nothing else in there changes', () => {
+  process.env.PATH = path.join(dir, 'bin') + path.delimiter + path.dirname(process.execPath);
+  const f = path.join(dir, '.gemini', 'config', 'mcp_config.json'); const at = () => JSON.parse(fs.readFileSync(f, 'utf8'));
+  const go = () => setup.connect(cli).done.find((d) => d.name === 'Antigravity');
+  fs.mkdirSync(path.join(dir, '.gemini', 'antigravity'), { recursive: true }); // what the app leaves the first time it opens
+  let d = go(); assert.ok(d.ok); assert.equal(d.start, 'the Antigravity app');
+  assert.deepEqual(at().mcpServers.opensubmit.args, [cli, 'mcp']); assert.equal(at().mcpServers.opensubmit.timeoutSeconds, 900);
+  fs.writeFileSync(f, JSON.stringify({ other: 1, mcpServers: { mail: { command: 'mail' }, opensubmit: { command: 'old', args: ['old'], timeoutSeconds: 1200, disabledTools: ['submit'] } } }));
+  fake('agy'); d = go(); assert.ok(d.ok); assert.equal(d.start, 'agy');
+  const { opensubmit, mail } = at().mcpServers; assert.equal(at().other, 1); assert.deepEqual(mail, { command: 'mail' });
+  assert.deepEqual([opensubmit.args, opensubmit.timeoutSeconds, opensubmit.disabledTools], [[cli, 'mcp'], 1200, ['submit']]);
+  for (const bad of ['{ // mine\n}', '[]', '{"mcpServers": []}']) { fs.writeFileSync(f, bad); assert.equal(go().ok, false); assert.equal(fs.readFileSync(f, 'utf8'), bad); }
 });
 
 test('Codex gets more time per tool, and the rest of its settings stay as they were', () => {

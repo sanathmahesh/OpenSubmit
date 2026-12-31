@@ -20,8 +20,9 @@ Nothing is listed as working here unless someone tried it. If you try something 
 | A whole practice form with a small local model (Qwen3 4B in Ollama, using `apply`) | Yes, in about 50 seconds without a graphics card |
 | LM Studio and llama.cpp | Not yet |
 | Codex using OpenSubmit's tools | Yes, with a local model |
-| Claude Code or Codex doing a whole application with their usual models | Not yet |
-| A scheduled run with the real Claude Code and Codex programs | Partly. They worked through a practice form with nobody there, with a pretend model giving set answers. Not yet with a signed-in account |
+| Claude Code, Codex or Antigravity doing a whole application with their usual models | Not yet |
+| Connecting Antigravity | Partly. Its real command line, on Linux, reads what setup writes and starts OpenSubmit. Not yet in the app or the code editor, or on a Mac or Windows |
+| A scheduled run with the real Claude Code, Codex and Antigravity programs | Partly. They worked through a practice form with nobody there, with a pretend model giving set answers. Not yet with a signed-in account. Antigravity was only tried on Linux, and whether it can open web pages while looking for jobs is not known yet |
 | The applications page | Yes, in Chrome on Linux with made-up applications, including another website trying to read it. Opening it from an AI, or on a Mac or Windows, is not tried by hand yet |
 | Sending a real application | Not yet |
 | Counting how each application went, and noticing when you correct or submit in Chrome | Yes, on the practice form. Not yet on a real application |

@@ -1,21 +1,25 @@
-// A pretend Claude and OpenAI service, so the real Claude Code and Codex programs can be tried without an account.
-// It plays a fixed script: each step is a tool to call, and the last one is what the AI says. seen keeps every request.
+// A pretend Claude, OpenAI and Gemini service, so the real Claude Code, Codex and Antigravity programs can be tried without an account.
+// It plays a fixed script: each step is a tool to call (raw: the tool's full name), and the last one is what the AI says. seen keeps every request.
 import http from 'node:http';
 
-export const start = (script, { fail } = {}) => new Promise((ready) => {
+export const start = (script, { fail, always } = {}) => new Promise((ready) => {
   const seen = []; let n = 0;
   const server = http.createServer(async (q, a) => {
     let body = ''; for await (const c of q) body += c;
-    if (q.method !== 'POST' || !/\/(messages|responses)(\?|$)/.test(q.url)) { a.writeHead(q.method === 'HEAD' ? 200 : 404, { 'content-type': 'application/json' }); return a.end('{}'); }
+    if (q.method !== 'POST' || !/\/(messages|responses)(\?|$)|:streamGenerateContent/.test(q.url)) { a.writeHead(q.method === 'HEAD' ? 200 : 404, { 'content-type': 'application/json' }); return a.end('{}'); }
     if (fail) { a.writeHead(fail, { 'content-type': 'application/json', 'x-should-retry': 'false' }); return a.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'Not signed in' } })); }
     const j = JSON.parse(body); seen.push(j);
     const claude = /messages/.test(q.url);
     const name = (t) => (claude ? t.name : t.type === 'namespace' ? t.tools.map((x) => `${t.name}${x.name}`) : t.name);
-    const tools = (j.tools || []).flatMap(name);
-    const step = tools.some((t) => /finish_job$/.test(t)) ? script[Math.min(n++, script.length - 1)] : 'ok'; // Claude Code also asks for a title
+    const gemini = /GenerateContent/.test(q.url);
+    const tools = (j.tools || []).flatMap(gemini ? (t) => (t.functionDeclarations || []).map((x) => x.name) : name);
+    const step = always || tools.some((t) => /finish_job$/.test(t)) ? script[Math.min(n++, script.length - 1)] : 'ok'; // Claude Code also asks for a title. always: answer from the script whatever the tools are
     a.writeHead(200, { 'content-type': 'text/event-stream' });
     const send = (e) => a.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
-    if (claude) {
+    if (gemini) {
+      const part = typeof step === 'object' ? { functionCall: { name: step.raw || `mcp_opensubmit_run_${step.tool}`, args: step.raw ? step.args : { toolSummary: 'Job form', ...step.args } }, thoughtSignature: 'c2tpcA==' } : { text: step };
+      a.write(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [part] }, finishReason: 'STOP', index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 }, modelVersion: 'pretend', responseId: `r${n}` })}\r\n\r\n`);
+    } else if (claude) {
       const tool = typeof step === 'object';
       send({ type: 'message_start', message: { id: `m${n}`, type: 'message', role: 'assistant', model: j.model, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } });
       send({ type: 'content_block_start', index: 0, content_block: tool ? { type: 'tool_use', id: `t${n}`, name: `mcp__opensubmit__${step.tool}`, input: {} } : { type: 'text', text: '' } });
