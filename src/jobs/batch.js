@@ -4,8 +4,8 @@ import { jobKey, loadConfig } from '../store.js';
 import { everyApplication } from '../tracker/data.js';
 import { change, read } from './files.js';
 import { company, sameTitle } from './match.js';
-import { fillIn, placesMeet, ranked } from './find.js';
-import { cutoff, need } from './search.js';
+import { asked, fillIn, placesMeet, ranked } from './find.js';
+import { cutoff } from './search.js';
 import { noteEnd } from '../results.js';
 import { doneWaiting, jobAnswers, openQuestions } from '../facts.js';
 import { neverOpen } from './sources.js';
@@ -21,7 +21,7 @@ const key = (u) => { try { return jobKey(u); } catch { return u; } };
 const applications = () => new Map(everyApplication().map((r) => [r.key, r]).reverse());
 const truth = (entry, apps) => { const a = apps.get(entry.key); return a && ['submitted', 'unclear', 'refused'].includes(a.status) ? a.status : entry.state; };
 
-export function batchStatus({ now = Date.now(), search = need() } = {}) {
+export function batchStatus({ now = Date.now(), search = asked() } = {}) {
   const apps = applications(); const queue = Object.entries(read('queue.json', {})).map(([id, q]) => ({ id, ...q, state: truth(q, apps) }));
   const today = queue.filter((q) => COUNTS.has(q.state) && day(q.at) === day(now));
   return { queue, apps, used: today.length, left: search.daily_cap ? Math.max(0, search.daily_cap - today.length) : null }; // null is no limit
@@ -30,10 +30,12 @@ export function batchStatus({ now = Date.now(), search = need() } = {}) {
 function picks(search, { queue, apps }, now) {
   const done = new Set(queue.map((q) => q.id));
   const sent = [...queue.filter((q) => HELD.has(q.state)), ...[...apps.values()].filter((a) => !queue.some((q) => q.key === a.key)).map((a) => ({ title: a.job, company: a.company || '', place: '', at: Date.parse(a.started) }))];
-  return ranked({ search, now }).filter((j) => j.score >= cutoff(search) && j.direct && !neverOpen(j.url) && !done.has(j.id) && !(j.urls || [j.url]).some((u) => apps.has(key(u))))
+  const open = ranked({ search, now }).filter((j) => (j.asked || j.score >= cutoff(search)) && j.direct && !neverOpen(j.url) && !done.has(j.id) && !(j.urls || [j.url]).some((u) => apps.has(key(u))));
+  // Links the person pasted go first, in their order. They picked those openings themselves, so only the same link counts as a repeat.
+  return [...open.filter((j) => j.asked).sort((a, b) => a.asked - b.asked), ...open.filter((j) => !j.asked)
     // One job goes out once. The same title in another city is another job; with no city to tell them apart, it counts as the same.
     .filter((j) => !sent.some((q) => q.company && company(q.company) === company(j.company) && sameTitle(q.title, j.title) && placesMeet(q.place, j.location)))
-    .filter((j) => !search.company_cap || sent.filter((q) => q.company && company(q.company) === company(j.company) && now - q.at < 30 * DAY).length < search.company_cap);
+    .filter((j) => !search.company_cap || sent.filter((q) => q.company && company(q.company) === company(j.company) && now - q.at < 30 * DAY).length < search.company_cap)];
 }
 
 // Every answer also says what is still waiting for the person, so all of it can be asked in one message.
@@ -42,7 +44,7 @@ export async function nextJob(o) {
   return open.length ? { ...r, questions_waiting: open, ...(r.state === 'apply' ? {} : { ask_now: 'Ask the user all of questions_waiting in one message, then call save_answers. The jobs that were waiting come back from next_job.' }) } : r;
 }
 async function pickNext({ now = Date.now(), opener } = {}) {
-  const search = need(); const st = batchStatus({ now, search });
+  const search = asked(); const st = batchStatus({ now, search });
   const open = st.queue.find((q) => q.state === 'taken');
   if (open) return { state: 'unfinished', job: { id: open.id, title: open.title, company: open.company, url: open.url }, message: 'This one was started and never finished. Open it with open_job, or close it with finish_job.' };
   if (st.left === 0) return { state: 'done_for_today', used: st.used, message: `The daily cap of ${search.daily_cap} is reached. Stop here. Change it only if the user asks.` };
@@ -68,8 +70,8 @@ async function pickNext({ now = Date.now(), opener } = {}) {
     const auto = loadConfig().auto_submit;
     return {
       state: 'apply', ...(st.left === null ? {} : { left_today: st.left - 1 }), auto_submit: auto,
-      job: { id: job.id, title: job.title, company: job.company, place: job.location, url: job.url, score: job.score, why: job.why, found_on: job.sources, description: job.description || 'Not available. Read the job page before you apply.' },
-      message: `${job.description ? 'Read the description first. ' : ''}If it does not suit the user, call finish_job with "skipped". Otherwise call open_job with the url and fill it in. ${auto ? 'At the review page call submit.' : 'Auto-submit is off, so stop at the review page and let the user press Submit.'} If it needs something only the user knows, such as a license, call ask_later with the questions, and carry on with the next job. For anything else that needs them, call finish_job with "needs_user". Then call next_job.`,
+      job: { id: job.id, title: job.title, company: job.company, place: job.location, url: job.url, ...(job.asked ? { user_picked_it: true } : { score: job.score, why: job.why }), found_on: job.sources, description: job.description || 'Not available. Read the job page before you apply.' },
+      message: `${job.description ? 'Read the description first. ' : ''}${job.asked ? 'The user pasted this link, so apply even if the match is poor. Call finish_job with "skipped" only if it needs a license, degree or clearance they do not have, or is not a job. Otherwise' : 'If it does not suit the user, call finish_job with "skipped". Otherwise'} call open_job with the url and fill it in. ${auto ? 'At the review page call submit.' : 'Auto-submit is off, so stop at the review page and let the user press Submit.'} If it needs something only the user knows, such as a license, call ask_later with the questions, and carry on with the next job. For anything else that needs them, call finish_job with "needs_user". Then call next_job.`,
     };
   }
   const waiting = ranked({ search, now }).filter((j) => j.score >= cutoff(search) && !j.direct).length;

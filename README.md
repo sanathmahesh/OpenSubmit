@@ -47,7 +47,7 @@ OpenSubmit is not on npm yet, so `npx opensubmit` won't work.
 **With Claude Code or Codex.** Open a new terminal, start `claude` or `codex`, and say these one at a time:
 
 1. **"Set up my OpenSubmit profile from my resume."** It shows you what it found. Nothing is saved until you say it's right.
-2. **"Use OpenSubmit to apply to this job: (link)"** Chrome opens and the form fills in. If a question needs you, it asks.
+2. **"Use OpenSubmit to apply to this job: (link)"** Chrome opens and the form fills in. If a question needs you, it asks. You can also paste many links at once, and it works through them one by one.
 3. **Read it over in Chrome and press Submit.**
 
 **With a model on your own computer.** Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp with a model loaded, then run the line below. [Which models work well](docs/applying.md#use-a-model-on-your-own-computer).

@@ -23,7 +23,7 @@ const lookalike = (host) => {
 
 export const isJobSite = (host) => KNOWN.includes(owner(host));
 // These limit or ban accounts that use tools like this.
-export const neverOpen = (url) => /(^|\.)(linkedin|indeed|glassdoor|ziprecruiter)\.[a-z.]+$/i.test(new URL(url).hostname);
+export const neverOpen = (url) => /(^|\.)(linkedin|lnkd|indeed|glassdoor|ziprecruiter)\.[a-z.]+$/i.test(new URL(url).hostname);
 
 // Hiring systems and sign-in services that companies send applicants to. An account may be made on these, and on the job's own site.
 const HIRING = [...KNOWN, 'successfactors.com', 'successfactors.eu', 'sapsf.com', 'sapsf.eu', 'oraclecloud.com', 'jobvite.com', 'ultipro.com', 'ukg.com', 'adp.com', 'paylocity.com', 'paycomonline.net', 'paycor.com', 'bamboohr.com', 'avature.net', 'brassring.com', 'dayforcehcm.com', 'eightfold.ai', 'phenompeople.com', 'applytojob.com', 'breezy.hr', 'recruitee.com', 'teamtailor.com', 'personio.com', 'personio.de', 'pinpointhq.com', 'csod.com', 'silkroad.com', 'peopleadmin.com', 'pageuppeople.com', 'governmentjobs.com', 'jobs2web.com', 'comeet.com', 'rippling.com', 'auth0.com', 'okta.com', 'b2clogin.com', 'amazoncognito.com'];

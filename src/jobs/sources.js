@@ -69,6 +69,19 @@ export function jobsFromText(text) {
   return out;
 }
 
+// Every link in a pasted list, on any site, with the words next to it: on the same line, or alone on the line above.
+export const looksLikeEmail = (text) => /^(content-type|mime-version|subject|from):/im.test(text) || /\bunsubscribe\b|\byour job alert\b|^view job:/im.test(text);
+export function linksIn(text) {
+  const out = []; let above = '';
+  for (const line of String(text).split(/\r?\n/)) {
+    const urls = [...line.matchAll(/(?:https?:\/\/|(?<![\w@./-])(?:www\.)?linkedin\.com\/)[^\s"'<>|]+/gi)].map(([m]) => (/^http/i.test(m) ? m : `https://${m}`).replace(m.includes('(') ? /[,.;!?\]*]+$/ : /[),.;!?\]*]+$/, '').replace(/&amp;/g, '&')).filter((u) => URL.canParse(u));
+    const words = line.replace(/https?:\/\/\S+/g, '').trim();
+    for (const url of urls) out.push({ url, line: urls.length > 1 ? '' : /\p{L}{2}/u.test(words) ? line : above });
+    above = urls.length ? '' : line.trim() || above;
+  }
+  return out;
+}
+
 // Copying an email often drops its links. What is left is a title with "Company · Place" under it,
 // which is enough to look for the job on the employer's own board.
 export function jobsWithoutLinks(text) {
