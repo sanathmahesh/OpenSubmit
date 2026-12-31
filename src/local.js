@@ -223,6 +223,7 @@ export async function fillPage(m, h, say, ask, earlier = {}) {
   if (ids.length) say('\nThese are yours to answer. Press Enter to leave one blank.');
   for (const q of ids) {
     let options = q.options || choices[q.id];
+    if (!options && q.note) say(`    ${q.note}`);
     for (;;) {
       if (options) options.forEach((o, i) => say(`    ${i + 1}. ${o}`));
       const t = (await ask(`  ${q.id}${q.required ? ' (required)' : ''}${q.format ? ` (${q.format})` : ''}: `)).trim();

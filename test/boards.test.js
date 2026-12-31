@@ -68,6 +68,13 @@ test('Lever: waits for the resume reader, then corrects what it typed', async ()
   assert.deepEqual(r.problems, []);
   const q = await values();
   assert.equal(q['Full name'], 'Asha Rao'); assert.equal(q['Current location'], 'Pittsburgh, PA, USA'); assert.equal(q['Resume/CV'], 'ASHA-RESUME.PDF');
+  // A very long list is not sent to the AI, and any entry on it can still be found.
+  const school = 'Which university did you attend?'; const long = v.questions.find((x) => x.id === school);
+  assert.equal(long.options, undefined); assert.match(long.note, /^303 choices, too many to show/); assert.ok(JSON.stringify(long).length < 300);
+  const miss = async (x) => (await h.fill({ [school]: x })).problems.find((p) => p.id === school);
+  assert.equal((await miss('Penn State University')).options[0], 'Pennsylvania State University');
+  const none = await miss('MIT'); assert.deepEqual(none.options, ['Other (School Not Listed)']); assert.match(none.note, /none of the 303 .*one telling word/);
+  assert.equal(await h.page.locator('[name=c6]').inputValue(), '');
   const r2 = await h.fill({ 'Will you require visa sponsorship?': 'No', 'Which tools have you used?': ['Git', 'Docker'], 'Have you used our product?': 'No', 'How did you hear about us?': 'Friend', 'Why us?': 'I like forms.\nReally.', 'Which university did you attend?': 'University 7', [CONSENT]: 'No, I do not consent' }, { confirmed: ['Will you require visa sponsorship?', CONSENT] });
   assert.deepEqual(r2.problems, []); assert.deepEqual(r2.still_needed, []);
   const end = await h.next();
