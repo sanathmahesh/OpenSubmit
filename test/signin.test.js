@@ -122,6 +122,7 @@ test('links that lead somewhere unsafe are not opened', async () => {
   assert.equal(cleanUrl('https://jobs.example.com/1?gh_jid=5&token=abc'), 'https://jobs.example.com/1?gh_jid=5');
   // Here they are the job's own number, so two jobs must not look like one.
   assert.match(cleanUrl('https://boards.greenhouse.io/embed/job_app?for=x&token=123'), /token=123/); assert.match(cleanUrl('https://careers.foo.com/job?code=REQ1'), /code=REQ1/);
+  const key = (n) => store.jobKey(cleanUrl(`https://boards.greenhouse.io/embed/job_app?for=x&token=${n}`)); assert.notEqual(key(1), key(2));
   assert.doesNotMatch(cleanUrl('https://careers.foo.com/login/callback?code=123456'), /123456/); assert.doesNotMatch(cleanUrl('https://boards.greenhouse.io/embed/job_app?token=ab12cd'), /ab12cd/);
 });
 test('passwords are only ever typed on the Workday site they belong to', () => {
