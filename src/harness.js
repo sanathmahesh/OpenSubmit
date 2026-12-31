@@ -512,7 +512,7 @@ export class Harness {
     const own = await spot.evaluate((el) => {
       const r = el.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       let p = el; for (let i = 0; i < 3 && p.parentElement && p.parentElement !== document.body; i++) p = p.parentElement;
-      const b = t?.closest('button, a, input[type="submit"]');
+      const b = t?.closest('button, a, input[type="submit"], [role="button"], [role="link"]');
       return Boolean(t) && p.contains(t) && (!b || b === el || b.contains(el) || el.contains(b));
     });
     if (own) await spot.click({ force: true, timeout: 3000 }); else await spot.evaluate((el) => el.click());
@@ -780,7 +780,7 @@ export class Harness {
       if (await findSignIn(this.page)) { this.log.event('no picture saved', 'sign-in page'); return; }
       const mask = [];
       for (const fr of this.page.frames()) {
-        await fr.evaluate(tagPersonal, { source: `${PERSONAL_SOURCE}|pass ?word`, values: [...this.secret] });
+        await fr.evaluate(tagPersonal, { source: `${PERSONAL_SOURCE}|${SECRET.source}`, values: [...this.secret] });
         mask.push(fr.locator('[data-opensubmit-private]'));
       }
       await this.page.screenshot({ path: path.join(this.log.dir, name), fullPage: true, mask, maskColor: '#000000' });

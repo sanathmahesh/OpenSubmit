@@ -162,7 +162,7 @@ export async function photo(h, n) {
     if (await findSignIn(h.page)) return null;
     if (n) await h.page.locator(`[data-opensubmit-thing="${h.token}-${n}"]`).first().scrollIntoViewIfNeeded({ timeout: 2000 });
     const mask = [];
-    for (const fr of h.page.frames()) { await fr.evaluate(tagPersonal, { source: `${PERSONAL_SOURCE}|pass ?word`, values: [...h.secret] }); mask.push(fr.locator('[data-opensubmit-private]')); }
+    for (const fr of h.page.frames()) { await fr.evaluate(tagPersonal, { source: `${PERSONAL_SOURCE}|${SECRET.source}`, values: [...h.secret] }); mask.push(fr.locator('[data-opensubmit-private]')); }
     return (await h.page.screenshot({ type: 'jpeg', quality: 60, scale: 'css', mask, maskColor: '#000000' })).toString('base64');
   } catch { return null; }
 }

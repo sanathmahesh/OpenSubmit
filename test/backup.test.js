@@ -56,6 +56,8 @@ test('a portfolio password on a form stays with the person, and the AI never see
   h.keep(await h.scan()); assert.doesNotMatch(fs.readFileSync(path.join(h.log.dir, fs.readdirSync(h.log.dir).find((f) => /json$/.test(f))), 'utf8'), /hunter2/);
   await h.page.evaluate(() => { document.querySelector('#p').value = ''; });
   assert.match((await h.reasonsToStop(await h.scan())).join(' | '), /password box is left/);
+  await open(`${basics}<p><label for=p>Access code for your portfolio</label><input id=p value=hunter2></p></form>`);
+  assert.ok(await photo(h)); assert.ok(await h.page.evaluate(() => Boolean(document.querySelector('#p').closest('[data-opensubmit-private]')))); // blacked out in pictures
   assert.equal((await open(`${basics}<p><label for=p>Password</label><input id=p></p></form>`)).state, 'login');
 });
 
@@ -108,6 +110,12 @@ test('a list may show less than what was picked, but never something else', asyn
   const page = `${basics}<p id=t>Dialing code</p><div role=combobox aria-labelledby=t id=d style="padding:9px;border:1px solid">Select...</div></form>`;
   await open(page, list("t.split(' ')[1]")); assert.deepEqual((await h.fill({ 'Dialing code': 'France +33' })).filled, ['Dialing code']);
   await open(page, list("'+44'")); assert.equal((await h.fill({ 'Dialing code': 'France +33' })).problems[0].page_says, '+44');
+});
+
+test('a covered box is clicked itself, never the button lying over it', async () => {
+  await open(`${basics}<div style="position:relative;width:200px;height:40px"><input id=k style="width:200px;height:40px"><div role=button id=over style="position:absolute;inset:0"></div></div></form>`,
+    "window.hits=[];k.onclick=()=>hits.push('box');over.onclick=()=>hits.push('over')");
+  await h.clickOn(h.page.locator('#k')); assert.deepEqual(await h.page.evaluate(() => window.hits), ['box']);
 });
 
 test('next page in other languages, and never a word that sends', () => {
