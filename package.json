@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Bring your own AI. It applies to jobs for you. Runs on your computer.",
   "type": "module",
-  "license": "MIT",
+  "license": "FSL-1.1-MIT",
   "repository": { "type": "git", "url": "git+https://github.com/sanathmahesh/OpenSubmit.git" },
   "homepage": "https://github.com/sanathmahesh/OpenSubmit#readme",
   "bugs": "https://github.com/sanathmahesh/OpenSubmit/issues",

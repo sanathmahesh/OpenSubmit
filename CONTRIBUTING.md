@@ -86,3 +86,13 @@ A change that weakens one of these won't be merged, even if it makes a form work
 ## Pull requests
 
 Keep each one to a single change, include a test, and only write in the README and [docs](docs) what you've actually tried. Proof goes in [docs/tested.md](docs/tested.md).
+
+## License for your changes
+
+OpenSubmit is [source available, not open source](docs/license.md). When you open a pull request, you agree that:
+
+- You wrote the change, or have the right to share it. If your employer owns what you write, get their OK first.
+- You give your change under the [MIT license](https://opensource.org/license/mit). You keep your copyright.
+- It goes out as part of OpenSubmit under the license in [LICENSE](LICENSE), and may also be used in a paid version of OpenSubmit.
+
+If you copy code or data from somewhere else, say where it came from and which license it has. MIT, BSD, Apache 2.0, CC0 and CC BY usually work. Code under the GPL or AGPL doesn't.
