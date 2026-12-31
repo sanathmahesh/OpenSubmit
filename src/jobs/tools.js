@@ -7,6 +7,7 @@ import { addLinks, addPasted, addPastedFile } from './links.js';
 import { addFound, addFromText, asked, coverage, judgeJobs, isSearching, ranked, startSearch } from './find.js';
 import { linkedinAlerts } from './alerts.js';
 import { batchReport, finishJob, inBatch, nextJob, putAside } from './batch.js';
+import { read } from './files.js';
 import { askLater, facts, jobAnswers, openQuestions, saveAnswers } from '../facts.js';
 
 const short = (c) => ({ boards: c.boards, checked: c.checked, left: c.left, failed: c.failed, closed_boards: c.closed_boards,
@@ -75,5 +76,10 @@ export function addJobTools(tool, h, { alone = false } = {}) {
     { answers: z.record(z.string(), z.string()).optional() }, ({ answers }) => (answers ? { ...saveAnswers(answers), next: 'Go on with these: call next_job for jobs from a batch, or open_job with the url for others. Visa and pay answers given here count for that one job. To use one for later jobs, the user can type it on the tracker page and tick the box, or run "opensubmit answers".' } : { questions_waiting: openQuestions(), known: facts() }));
   tool('finish_job', 'Say how a job from next_job ended. "submitted" only counts if the application log agrees. "again" puts it back on the list. Leave out the id to see today\'s batch.',
     { id: z.string().optional(), result: z.enum(['submitted', 'ready', 'skipped', 'closed', 'needs_user', 'again']).optional(), note: z.string().optional().describe('why it was skipped, or what the user must answer') },
-    ({ id, result, note }) => (id && result ? finishJob({ id, result, note }) : batchReport()));
+    ({ id, result, note }) => {
+      if (!id || !result) return batchReport();
+      const key = read('queue.json', {})[id]?.key; const r = finishJob({ id, result, note });
+      if (r.saved && ['skipped', 'closed', 'again'].includes(result)) h?.letGo?.(key);
+      return r;
+    });
 }

@@ -100,6 +100,7 @@ test('from the framed job page to the email step, which is the person\'s', async
 });
 
 test('an unanswered plain list counts as blank, and a missing choice says so', async () => {
+  h.started = false; h.parked = []; // start on an empty form, not the one the earlier test left open in its tab
   let v = await h.open(page('questions'));
   assert.equal(byId(v)['How did you hear about us?'].value, undefined);
   await h.open(page('profile'));

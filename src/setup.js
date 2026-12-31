@@ -127,16 +127,21 @@ export async function chromeOpens(executablePath) {
 // Visa, salary and personal questions: asked once, by code, in a terminal only the person can type in.
 export async function askStanding(say, ask) {
   if (!fs.existsSync(new URL('./standing.js', import.meta.url))) return false;
-  const { QUESTIONS, loadStanding, saveStanding } = await import('./standing.js');
+  const { QUESTIONS, NEEDS_COUNTRY, oneCountry, loadStanding, saveStanding } = await import('./standing.js');
   const saved = { ...loadStanding() };
   say('\nMost applications ask these. Answer once and OpenSubmit reuses your answers. They stay on this computer.\nPress Enter to skip one, and OpenSubmit will stop and ask you whenever a form needs it.');
   for (const q of QUESTIONS) {
+    // Without a country these answers can't be used, so don't ask for nothing.
+    if (NEEDS_COUNTRY.includes(q.key) && !oneCountry(saved.country)) continue;
     say(`\n${q.ask}`);
     (q.options || []).forEach((o, i) => say(`  ${i + 1}. ${o}`));
     for (;;) {
-      const t = (await ask(saved[q.key] ? `Your answer (Enter keeps "${saved[q.key]}", "clear" removes it): ` : 'Your answer: ')).trim();
+      let t = (await ask(saved[q.key] ? `Your answer (Enter keeps "${saved[q.key]}", "clear" removes it): ` : 'Your answer: ')).trim();
+      if (!t && q.key === 'country' && !oneCountry(saved.country)) say('Skipped. OpenSubmit will ask you about visas, moving and salary each time a form does. "opensubmit answers" changes that.');
       if (!t) break;
       if (/^clear$/i.test(t)) { delete saved[q.key]; break; }
+      if (q.key === 'country' && /^(usa?|uk)$/i.test(t)) t = t.toUpperCase(); // "us" on its own is an ordinary word
+      if (q.key === 'country' && !oneCountry(t)) { say('Type the name of one country, such as United States, or press Enter to skip.'); continue; }
       const pick = q.options && (q.options[Number(t) - 1] || q.options.find((o) => o.toLowerCase() === t.toLowerCase()));
       if (q.options && !pick) { say(`Type a number from 1 to ${q.options.length}, or press Enter to skip.`); continue; }
       saved[q.key] = pick || t; break;

@@ -103,4 +103,5 @@ export function batchReport(o = {}) {
 // The job from the batch that is open now, if it is one. It can wait for an answer, and then the next one can start.
 const taken = (q, url) => Object.values(q).find((x) => x.state === 'taken' && (x.key === key(url) || x.url === url));
 export const inBatch = (url) => taken(read('queue.json', {}), url);
+export const nameJob = (url, title) => change('queue.json', {}, (q) => { const hit = taken(q, url); if (hit && !hit.title) hit.title = title; });
 export const putAside = (url) => change('queue.json', {}, (q) => { const hit = taken(q, url); if (hit) hit.state = 'waiting'; return Boolean(hit); });
