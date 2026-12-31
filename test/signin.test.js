@@ -28,7 +28,7 @@ before(async () => {
   store.saveProfile({ first_name: 'Asha', last_name: 'Rao', email: EMAIL });
   h = new Harness({ vault }); await h.browser(); fake = await fakeCompanies(h.ctx);
 });
-beforeEach(() => store.saveConfig({ auto_login: true }));
+beforeEach(() => store.saveConfig({ auto_login: true, auto_login_sites: 'all' }));
 after(async () => { await h.close(); local.stop(); fs.rmSync(HOME, { recursive: true, force: true }); });
 
 test('makes an account with its own password and carries on to the form', async () => {
@@ -73,7 +73,7 @@ test('an account that was only half made is finished with the same password', as
   assert.equal((await open(at)).state, 'form'); assert.equal(site.users[EMAIL], 'Half-Made-Pass-1');
 });
 for (const [name, mode, re] of [
-  ['a one-time code', { after: 'code' }, /one-time code/], ['an emailed link', { after: 'verify' }, /emailed a link/], ['a CAPTCHA', { captcha: true }, /CAPTCHA/],
+  ['a one-time code', { after: 'code' }, /one-time code/], ['an emailed link', { after: 'verify' }, /emailed a link/], ['a CAPTCHA', { captcha: true }, /only has to do the CAPTCHA/],
   ['a checkbox nobody agreed to', { extra: true }, /checkbox/], ['a form that sends the password elsewhere', { steal: true }, /different site/]]) {
   test(`stops for ${name}`, async () => { const at = host(); fake.site(at, mode); const v = await open(at); assert.equal(v.state, 'login'); assert.match(v.message, re); assert.deepEqual(v.questions, []); });
 }
@@ -120,6 +120,9 @@ test('links that lead somewhere unsafe are not opened', async () => {
   assert.equal(checkLink('http://jobs.example.com/1').url, 'https://jobs.example.com/1');
   assert.match(signInWarning('https://sign-in.example.net/', 'https://jobs.example.com/1'), /example\.net/);
   assert.equal(cleanUrl('https://jobs.example.com/1?gh_jid=5&token=abc'), 'https://jobs.example.com/1?gh_jid=5');
+  // Here they are the job's own number, so two jobs must not look like one.
+  assert.match(cleanUrl('https://boards.greenhouse.io/embed/job_app?for=x&token=123'), /token=123/); assert.match(cleanUrl('https://careers.foo.com/job?code=REQ1'), /code=REQ1/);
+  assert.doesNotMatch(cleanUrl('https://careers.foo.com/login/callback?code=123456'), /123456/); assert.doesNotMatch(cleanUrl('https://boards.greenhouse.io/embed/job_app?token=ab12cd'), /ab12cd/);
 });
 test('passwords are only ever typed on the Workday site they belong to', () => {
   assert.equal(accountSite('https://acme.wd5.myworkdayjobs.com/a'), 'acme.wd5.myworkdayjobs.com');
