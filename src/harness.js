@@ -420,7 +420,13 @@ export class Harness {
     let picked;
     if (f.type === 'text' || f.type === 'long_text') {
       if (f.format && !new RegExp(`^${f.format.replace(/[MDY]/g, '\\d')}$`).test(String(value))) return { ok: false, why: `write the date as ${f.format}` };
-      await at('field').fill(String(value));
+      // A page can put a new box in place of this one just after it was found. Then find it once more.
+      try { await at('field').fill(String(value), { timeout: 2000 }); } catch (e) {
+        if (!/Timeout|detached|not attached/i.test(e.message)) throw e;
+        const again = await this.scan({ mark: id });
+        if (again?.fields.find((x) => x.id === id)?.type !== f.type) throw e;
+        await at('field').fill(String(value));
+      }
       // Boxes that shape a date as it is typed ignore text that arrives all at once.
       if (f.format && (await at('field').inputValue()) !== String(value)) { await at('field').click(); await at('field').fill(''); await at('field').pressSequentially(String(value), { delay: 30 }); }
       if (f.calendar) await this.page.keyboard.press('Escape'); // closes the calendar, and keeps the date
