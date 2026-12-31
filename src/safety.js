@@ -27,9 +27,9 @@ export const neverOpen = (url) => /(^|\.)(linkedin|indeed|glassdoor|ziprecruiter
 
 // Hiring systems and sign-in services that companies send applicants to. An account may be made on these, and on the job's own site.
 const HIRING = [...KNOWN, 'successfactors.com', 'successfactors.eu', 'sapsf.com', 'sapsf.eu', 'oraclecloud.com', 'jobvite.com', 'ultipro.com', 'ukg.com', 'adp.com', 'paylocity.com', 'paycomonline.net', 'paycor.com', 'bamboohr.com', 'avature.net', 'brassring.com', 'dayforcehcm.com', 'eightfold.ai', 'phenompeople.com', 'applytojob.com', 'breezy.hr', 'recruitee.com', 'teamtailor.com', 'personio.com', 'personio.de', 'pinpointhq.com', 'csod.com', 'silkroad.com', 'peopleadmin.com', 'pageuppeople.com', 'governmentjobs.com', 'jobs2web.com', 'comeet.com', 'rippling.com', 'auth0.com', 'okta.com', 'b2clogin.com', 'amazoncognito.com'];
-// May an account be made or used on this page, for a job that was opened at these addresses?
 // The person's own big accounts, such as Google or LinkedIn. These are never touched.
 export const isPersonalLogin = (host) => SIGN_IN_SITES.includes(host) || ['google.com', 'microsoft.com', 'linkedin.com', 'apple.com', 'facebook.com'].includes(owner(host));
+// May an account be made or used on this page, for a job that was opened at these addresses?
 export const mayHaveAccount = (pageUrl, jobUrls) => {
   if (!checkLink(pageUrl).url || neverOpen(pageUrl)) return false;
   const host = new URL(pageUrl).hostname; const at = owner(host);

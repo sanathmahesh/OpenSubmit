@@ -42,7 +42,9 @@ const isWorkday = (host) => /^[a-z0-9_-]+\.([a-z0-9-]+\.)?myworkdayjobs\.com$/.t
 // Hiring systems where many companies share one address, and where the company's name is in it.
 const inQuery = (name) => ({ read: (u) => [...u.searchParams].find(([k]) => k.toLowerCase() === name)?.[1], write: (c) => `/?${name}=${c}` });
 const inPath = { read: (u) => u.pathname.split('/').filter((x) => x && !/^[a-z]{2}([-_][a-z]{2})?$/i.test(x))[0], write: (c) => `/${c}` };
-const SHARED = [[/(^|\.)(successfactors|sapsf)\.(com|eu)$/, inQuery('company')], [/(^|\.)brassring\.com$/, inQuery('partnerid')], [/(^|\.)adp\.com$/, inQuery('cid')], [/^recruiting\d*\.ultipro\.(com|ca)$/, inPath], [/(^|\.)dayforcehcm\.com$/, inPath]];
+const SHARED = [[/(^|\.)(successfactors|sapsf)\.(com|eu)$/, inQuery('company')], [/(^|\.)brassring\.com$/, inQuery('partnerid')], [/(^|\.)adp\.com$/, inQuery('cid')], [/^recruiting\d*\.ultipro\.(com|ca)$/, inPath], [/(^|\.)dayforcehcm\.com$/, inPath],
+  [/(^|\.)paycomonline\.net$/, inQuery('clientkey')], [/^jobs\.jobvite\.com$/, { ...inPath, read: (u) => inPath.read({ pathname: u.pathname.replace(/^\/careers\//, '/') }) }],
+  [/^recruiting\.paylocity\.com$/, { read: (u) => u.pathname.match(/\/jobs\/all\/([\da-f-]{36})/i)?.[1], write: (c) => `/recruiting/jobs/All/${c}` }]];
 const shared = (host) => SHARED.find(([re]) => re.test(host))?.[1];
 // Still on the same account's site? Later pages may leave the company's name out of the address, but may never name another one.
 const stillOn = (link, site) => { const now = accountSite(link); return now === site || (now !== null && !isWorkday(now.split('/')[0]) && now === site.split('/')[0]); };
@@ -87,6 +89,7 @@ export class Accounts {
     let site = accountSite(at);
     // A shared address that doesn't say which company this is: the job's own link may.
     if (site && shared(site)) site = from.filter(Boolean).map(accountSite).find((x) => x?.startsWith(`${site}/`)) || site;
+    if (site && shared(site)) return { why: `many companies share ${site}, and the address does not say which one this account is for` };
     const workday = Boolean(site) && isWorkday(new URL(at).hostname);
     if (!site || (!workday && !mayHaveAccount(at, from))) return { why: `this sign-in is on ${first.site}, which is not the job's own site or a hiring system OpenSubmit knows` };
     const cfg = loadConfig();
@@ -280,6 +283,7 @@ export class Accounts {
       if (!stillOn(frame.url(), site)) return 'the page moved to a different site';
       if (!(await pass[0].evaluate((el, n) => el.value.length === n, password.length))) return 'the site cut the password short';
       if (!go) return true;
+      for (const p of pass) { const ok = await this.safeBox(p); if (ok !== true) return ok; } // the page may have changed the form while it was filled
       return (await this.press(button)) || 'the button could not be pressed';
     } catch { return 'the sign-in page changed while it was being filled'; } // the original error is dropped on purpose: it can quote what was typed
   }
@@ -304,6 +308,7 @@ export class Accounts {
       if (again) await again.fill(password, { timeout: 10000 });
       if (accountSite(page.url()) !== site) return 'the page moved to a different site';
       if (!go) return true;
+      for (const x of [p, again]) if (x) { const ok = await this.safeBox(x); if (ok !== true) return ok; }
       return (await this.click(page, signUp ? 'createAccountSubmitButton' : 'signInSubmitButton')) || 'the button could not be pressed';
     } catch { return 'the sign-in page changed while it was being filled'; } // the original error is dropped on purpose: it can quote what was typed
   }

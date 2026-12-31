@@ -64,7 +64,7 @@ test('fills everything in and leaves only the CAPTCHA to the person', async () =
   assert.match(v.message, /only has to do the CAPTCHA/); assert.equal(s.tries.up, 0);
   assert.equal(await h.page.inputValue('#p'), kept.get('jobs.captcha.example')); assert.equal(await h.page.inputValue('#e'), EMAIL);
 });
-for (const [kind, why] of [['asks', /Clearance number/], ['odd', /checkbox the user should read/], ['apply', /not sure|no button/], ['google', /no email option/], ['sealed', /can't fill/]]) {
+for (const [kind, why] of [['asks', /Clearance number/], ['odd', /checkbox the user should read/], ['apply', /not sure|no button/], ['google', /no email option/], ['sealed', /can't fill/], ['switch', /different site/]]) {
   test(`stops and says why: ${kind}`, async () => {
     const s = fake.site(`jobs.${kind}.example`, kind); const v = await open(`jobs.${kind}.example`);
     assert.match(v.message, why); assert.deepEqual(s.tries, { up: 0, in: 0 });
@@ -83,6 +83,10 @@ test('never makes an account on a site that has nothing to do with the job', asy
   const v = await open('jobs.lure.com');
   assert.match(v.message, /not the job's own site/); assert.deepEqual(other.tries, { up: 0, in: 0 });
 });
+test('a shared address that does not name the company is for the person', async () => {
+  const s = fake.site('career4.successfactors.com', 'link');
+  assert.match((await open('career4.successfactors.com')).message, /many companies share/); assert.equal(s.tries.up, 0);
+});
 test('a yes given for Workday does not count for other sites', async () => {
   store.saveConfig({ auto_login: true, auto_login_sites: null });
   const s = fake.site('jobs.old.example', 'link');
@@ -91,6 +95,8 @@ test('a yes given for Workday does not count for other sites', async () => {
 test('which sites, boxes and codes count', () => {
   assert.equal(accountSite('https://career5.successfactors.eu/career?company=AcmeP'), 'career5.successfactors.eu/acmep');
   assert.notEqual(accountSite('https://recruiting.ultipro.com/ACM1/JobBoard/x'), accountSite('https://recruiting.ultipro.com/OTH2/JobBoard/x'));
+  for (const [a, b] of [['https://jobs.jobvite.com/acme/job/o1', 'https://jobs.jobvite.com/careers/other/job/o2'], ['https://www.paycomonline.net/v4/ats/web.php/jobs?clientkey=AA', 'https://www.paycomonline.net/v4/ats/web.php/jobs?clientkey=BB']]) assert.notEqual(accountSite(a), accountSite(b));
+  assert.equal(accountSite('https://jobs.jobvite.com/careers/acme/job/o1'), accountSite('https://jobs.jobvite.com/acme/login'));
   for (const u of ['https://accounts.google.com/', 'https://www.linkedin.com/login', 'http://jobs.acme.com/', 'https://jobs.acme.com:8443/']) assert.equal(accountSite(u), null, u);
   assert.equal(mayHaveAccount('https://login.acme.com/', ['https://jobs.acme.com/1']), true);
   assert.equal(mayHaveAccount('https://acme.taleo.net/', ['https://jobs.acme.com/1']), true);
