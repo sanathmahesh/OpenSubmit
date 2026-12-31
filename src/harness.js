@@ -19,12 +19,20 @@ const key = (s) => (norm(s) ? `${norm(s)}|${String(s).replace(/[^<>\u2264\u2265]
 const same = (a, b) => key(a) === key(b);
 const words = (s) => new Set(norm(s).split(' ').filter(Boolean));
 // What to show the AI when nothing matches. A short list goes back whole. From a long one it gets only the near ones, and is told so.
+// A word few choices have says more than one that many have: in "Penn State University" it is "Penn" that finds the school.
+const MANY = 100; // a list longer than this is not read out to the AI: one had 3,301 universities
+const ELSE = /^(other|none|not listed|not applicable|n\/a|my \w+ is not)\b|\bnot (on the list|listed)\b/i;
 const closest = (want, all) => {
   const options = all.filter((x) => !/^select one$/i.test(x));
   if (options.length <= 20) return { options };
-  const w = words(want);
-  const near = options.map((o) => ({ o, s: [...words(o)].filter((x) => w.has(x)).length })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 12).map((x) => x.o);
-  return { options: near, note: near.length ? `the closest of the ${options.length} choices shown` : `none of the ${options.length} choices shown is close` };
+  const w = [...words([].concat(want).join(' '))]; const each = options.map((o) => ({ o, w: [...words(o)], s: 0 }));
+  for (const x of w) {
+    const has = each.filter((e) => e.w.some((y) => y === x || (x.length > 2 && y.startsWith(x))));
+    for (const e of has) e.s += 1 / has.length;
+  }
+  const near = each.filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 12).map((x) => x.o);
+  const rest = options.filter((o) => ELSE.test(o) && !near.includes(o)).slice(0, 3);
+  return { options: [...near, ...rest], note: `${near.length ? `the closest of the ${options.length} choices shown` : `none of the ${options.length} choices shown is close`}. To look for another, send one telling word from its name` };
 };
 // One clear match or nothing. Never "close enough".
 const pick = (want, options) => {
@@ -389,7 +397,7 @@ export class Harness {
         id: f.id, type: f.type,
         ...(f.required ? { required: true } : {}),
         ...(f.value ? { value: isPersonal(f) ? '[answered]' : f.value.length > 80 ? `${f.value.slice(0, 80)}...` : f.value } : {}),
-        ...(f.options && !f.hide ? { options: f.options } : {}), ...(f.format ? { format: f.format } : {}),
+        ...(!f.options || f.hide ? {} : f.options.length <= MANY ? { options: f.options } : { note: `${f.options.length} choices, too many to show. Send your answer. If it is not on the list, nothing changes and the closest choices come back` }), ...(f.format ? { format: f.format } : {}),
         ...(needsPerson(f) ? { ask_user: true } : {}), ...(f.about && !f.value ? { about: f.about } : {}),
         ...(!f.value && confirmedAnswer(f) !== undefined ? { confirmed_answer: confirmedAnswer(f) } : {}),
       })),
@@ -489,7 +497,7 @@ export class Harness {
     } else if (f.type === 'choice' || f.type === 'choices' || f.type === 'checkbox') {
       const list = f.type === 'checkbox' ? [] : (Array.isArray(value) ? value : [value]);
       const targets = f.type === 'checkbox' ? ['field'] : list.map((v) => f.options.indexOf(pick(v, f.options) || pickPlace(f.label, v, f.options))).map((i) => (i < 0 ? null : `opt-${i}`));
-      if (targets.includes(null)) return { ok: false, why: 'not one of the options', options: f.options };
+      if (targets.includes(null)) return { ok: false, why: 'not one of the options', ...closest(list.filter((v) => !pick(v, f.options) && !pickPlace(f.label, v, f.options)), f.options) };
       const on = f.type === 'checkbox' ? YES.test(String(value)) : true;
       if (f.type === 'choices') { for (let i = 0; i < f.options.length; i++) if (!targets.includes(`opt-${i}`)) await this.tick(at(`opt-${i}`), false); }
       if (list.length) picked = targets.map((t) => f.options[Number(t.slice(4))]);
