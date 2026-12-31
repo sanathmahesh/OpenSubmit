@@ -304,7 +304,7 @@ async function onwards(h, s, spot, t) {
   await spot.click({ timeout: 5000 });
   const n = await h.settle(s);
   h.log?.event('went to the next page');
-  if (n.kind === 'review') { h.log?.status('ready'); await h.shot('before-submit.png'); }
+  if (n.kind === 'review') { h.log?.status('ready'); await h.shot('before-submit.png'); h.watch(); }
   if (n.step === s.step && n.url === s.url && n.errors.length) return { done: true, ...h.view(n), message: 'The site did not accept this page. Fix these first.' };
   if (t.plain && (n.step !== s.step || n.url !== s.url || JSON.stringify(n.fields.map((f) => f.id)) !== JSON.stringify(s.fields.map((f) => f.id)))) learnNext(new URL(s.url).host, t.name);
   return { done: true, ...h.view(n) };

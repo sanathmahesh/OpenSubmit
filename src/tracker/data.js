@@ -5,6 +5,7 @@ import path from 'node:path';
 import { jobKey, listApplications } from '../store.js';
 import { at as jobsFile, change, read } from '../jobs/files.js';
 import { cleanUrl } from '../safety.js';
+import { resultFor, story } from '../results.js';
 
 const STATES = JSON.parse(fs.readFileSync(new URL('../vendor/career-ops/templates/states.json', import.meta.url), 'utf8'));
 const FILE = 'tracker.json';
@@ -96,7 +97,8 @@ function filesOf(r) {
 export function details(id) {
   const x = load().find((y) => y.v.id === id); if (!x) return null;
   const { r, e, v } = x;
-  return { ...v, history: [...(e?.history || [])].reverse(), folder: r.dir || '', files: filesOf(r),
+  const went = resultFor(x.keys);
+  return { ...v, went: went ? story(went) : [], history: [...(e?.history || [])].reverse(), folder: r.dir || '', files: filesOf(r),
     pages: Object.entries(r.pages || {}).map(([name, fields]) => ({ name, fields })),
     events: (r.events || []).map((y) => ({ at: y.at, what: y.what, detail: [y.detail].flat().filter(Boolean).join('; ') })) };
 }

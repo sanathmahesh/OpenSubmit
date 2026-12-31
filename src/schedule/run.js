@@ -9,6 +9,7 @@ import { loadSearch } from '../jobs/search.js';
 import { searchTask } from '../jobs/task.js';
 import { jobKey, listApplications, loadConfig, loadProfile } from '../store.js';
 import { cleanPath } from '../resume.js';
+import { noteEnd } from '../results.js';
 import { askAi, NAMES } from './ai.js';
 
 const KEEP = 60;
@@ -50,6 +51,7 @@ export function settle(job, { ok, why: failed, late } = {}) {
   const mine = read('queue.json', {})[job.id]; const rec = record(job.url);
   // The AI stopped before it touched the job, so it goes back on the list and the rest wait for the next run.
   if (!ok && !late && !rec && mine?.state === 'taken') { finishJob({ id: job.id, result: 'again' }); return { state: 'again', stop: failed }; }
+  if (!ok && rec) noteEnd(rec.key, { ai_stopped: failed });
   // It asked the person something. Its questions stay open, and a later run goes on once they are answered.
   if (mine?.state === 'waiting' && !['submitted', 'unclear', 'refused'].includes(rec?.status)) return { state: 'waiting', key: rec?.key || jobKey(job.url), ...(ok || late ? {} : { stop: failed }) };
   const said = mine && mine.state !== 'taken' ? mine : null;

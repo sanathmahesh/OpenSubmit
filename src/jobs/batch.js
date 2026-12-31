@@ -6,6 +6,7 @@ import { change, read } from './files.js';
 import { company, sameTitle } from './match.js';
 import { fillIn, placesMeet, ranked } from './find.js';
 import { cutoff, need } from './search.js';
+import { noteEnd } from '../results.js';
 import { doneWaiting, jobAnswers, openQuestions } from '../facts.js';
 import { neverOpen } from './sources.js';
 
@@ -84,6 +85,7 @@ export function finishJob({ id, result, note = '' }) {
     else if (result === 'submitted') return { saved: false, message: 'The application log does not show it as submitted, so it is not recorded as submitted. Call submit, or confirm_submitted after the user presses Submit.' };
     else if (result === 'again') { doneWaiting(j.url); delete q[id]; return { saved: true, state: 'back on the list' }; } else j.state = result;
     if (j.state !== 'waiting') doneWaiting(j.url);
+    noteEnd(j.key, { result: j.state, ...(note && note !== j.note ? { note: String(note).slice(0, 500) } : {}) });
     if (note) j.note = String(note).slice(0, 500);
     return { saved: true, state: j.state };
   });

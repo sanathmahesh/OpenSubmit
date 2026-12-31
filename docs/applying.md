@@ -30,6 +30,12 @@ If a form asks, for example, for an RN license, OpenSubmit asks you once and kee
 
 Your AI can't claim a license or certificate that neither your profile nor you have mentioned. Answers about visas and pay that you give in the chat are used for that one job only. If you type one on the [tracker page](#see-every-application), you can tick the box to use it for later jobs too, and it is saved with your setup answers. Run `opensubmit facts` to see what it has kept, and `opensubmit facts --forget "the question"` to remove one.
 
+## Answers it uses again
+
+An ordinary answer you gave yourself, such as your notice period, is filled in by itself on later forms that ask the same thing. An answer your AI worked out is not. It waits on the [tracker page](#see-every-application) under "Check these answers", where you say it is right, fix it, or say it should never be reused. Your AI can't confirm its own answers there.
+
+If your AI passes on something you said in the chat, that counts as your answer. `opensubmit facts` lists everything it reuses, and `opensubmit facts --forget "the question"` removes one. Answers saved by an older version all need one check, because it didn't record who gave them.
+
 ## Faster on sites it has seen
 
 When your AI finds its way through a new site, OpenSubmit keeps the steps that worked and does them itself next time. It keeps scrambled fingerprints of button and question names, never the words on the page and never your answers. If the site has changed, your AI takes over again.
@@ -65,6 +71,12 @@ Run `opensubmit tracker`, or tell your AI "show my applications". A page opens i
 - Only your computer can open the page, and other websites can't read it. It works while that command or your AI is open.
 
 The statuses are [career-ops'](https://github.com/career-ops-hq/career-ops) own. OpenSubmit doesn't read your email for replies yet, so nothing moves to "Interviewing" by itself.
+
+## See how it is going
+
+Run `opensubmit results`, look at the top of the tracker page, or ask your AI. For every application it keeps, on your computer only: whether it was finished, why not if it wasn't, which answers were corrected, how often it needed you, how long it took, and the job site and AI. `--all` shows every application, and `--json` gives the same as data.
+
+When you fix an answer or press Submit yourself in Chrome on the last page, OpenSubmit notices, as long as your AI app is still open. Changes you make on earlier pages count when your AI moves to the next page. Applications from before this was added aren't counted.
 
 ## Use a model on your own computer
 
