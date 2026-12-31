@@ -93,6 +93,15 @@ test('an answer changed in the chat counts as corrected, and a personal one is n
   assert.doesNotMatch(JSON.stringify(read('results.json')), /Zebra|Giraffe/);
 });
 
+test('a box the page swaps out while it is being changed is still changed', async () => {
+  store.saveProfile({ first_name: 'Asha', last_name: 'Rao' });
+  await form(11, [SHIFT]); await h.fill({ [SHIFT]: 'Nights' });
+  // The moment the box is found, the page puts a copy without the mark in its place, once.
+  await h.page.evaluate(() => { const o = new MutationObserver((all) => { const n = all.find((m) => m.target.matches('input[type=text]'))?.target; if (!n) return; o.disconnect(); const c = n.cloneNode(true); c.value = n.value; c.removeAttribute('data-opensubmit'); n.replaceWith(c); window.__swapped = true; }); o.observe(document.querySelector('main'), { subtree: true, attributes: true, attributeFilter: ['data-opensubmit'] }); });
+  const r = await h.fill({ [SHIFT]: 'Days' }, { confirmed: [SHIFT] });
+  assert.ok(await h.page.evaluate(() => window.__swapped)); assert.deepEqual(r.problems, []); assert.equal(await box(SHIFT).inputValue(), 'Days');
+});
+
 test('why a try stopped, and several tries at one job are one application', async () => {
   await h.open(`${site.url}/login/job/1`); assert.equal(results()[0].reason, 'sign-in'); assert.deepEqual(results()[0].needed, [{ what: 'sign-in', n: 1 }]);
   await h.questions(); assert.equal(results()[0].needed.length, 1); // still the same one
