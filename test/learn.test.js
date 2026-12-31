@@ -26,8 +26,7 @@ test('first time: the AI finds the way and works the odd controls', async () => 
   await click('Nights');
   await click('Choose'); await click('ER');
   const r = await fillLearned(h, { 'Preferred clinic': 'North Annex' });
-  assert.equal(r.problems[0].id, 'Preferred clinic'); // plain typing is not enough on this one
-  await click('Preferred clinic', { text: 'North Annex' }); await click('North Annex');
+  assert.deepEqual([r.problems, r.filled], [[], ['Preferred clinic']]); // plain typing is not enough on this one, so the suggestion is taken
   assert.deepEqual(Object.values(h.byHand).map((b) => [b.id, b.value, b.sure]), [['Which shift suits you?', 'Nights', true], ['Which unit do you want?', 'ER', true]]);
   assert.deepEqual(h.trouble, {});
   await click('Proceed');

@@ -16,7 +16,9 @@ function look({ secret: secretSource, want }) {
   const typed = inputs.filter((el) => !/^(checkbox|radio|file)$/.test(el.type));
   // "Show password" turns the box into an ordinary text box, so the type alone is not enough.
   const isPassword = (el) => el.type === 'password' || /(current|new)-password/.test(el.autocomplete) || /passw(or)?d|passcode/i.test([el.name, el.id, el.getAttribute('data-automation-id')].join(' '));
-  const isCode = (el) => el.autocomplete === 'one-time-code' || (label(el).length < 60 && secret.test(label(el)));
+  // "Password for your portfolio, if it has one" on a long form is a question, not a sign-in.
+  const portfolio = (el) => /portfolio|website|work samples?|case stud/i.test(label(el)) && typed.length > 3;
+  const isCode = (el) => el.autocomplete === 'one-time-code' || (label(el).length < 60 && secret.test(label(el)) && !portfolio(el));
   const passwords = typed.filter(isPassword);
   // A password box inside a web component can be seen but is never filled. Knowing it is there keeps pictures and the page reader away.
   const inside = (root) => [...root.querySelectorAll('*')].some((el) => el.shadowRoot && ([...el.shadowRoot.querySelectorAll('input')].some((x) => (x.type === 'password' || x.autocomplete === 'one-time-code') && shown(x)) || inside(el.shadowRoot)));
@@ -113,7 +115,7 @@ function look({ secret: secretSource, want }) {
   let over = null;
   if (!panel && !loginUrl) {
     if (/no longer accepting|job is no longer|position has been filled/i.test(body)) over = 'closed';
-    else if (/you(.ve| have)? (already|previously) applied/i.test(body)) over = 'already_applied';
+    else if (/(?<!\b(have|if|whether|unless|had|when|did) )\byou(.ve| have)? (already|previously) applied\b(?![^.!?]*\?)/i.test(body)) over = 'already_applied';
     else if (/your application (was |has been )?(submitted|received)|thank(s| you) for (applying|your application)/i.test(body)) over = 'submitted';
   }
   const captcha = [...document.querySelectorAll('iframe')].some((f) => /captcha|turnstile/i.test(`${f.src} ${f.title}`) && !/size=invisible/i.test(f.src) && shown(f) && f.getBoundingClientRect().height > 40);

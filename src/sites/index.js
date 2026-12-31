@@ -1,5 +1,6 @@
 // One file per job site. This file holds what they share: the notes, lists, Yes/No buttons and uploads.
 import { norm } from '../rules.js';
+import { loadProfile } from '../store.js';
 import * as greenhouse from './greenhouse.js';
 import * as lever from './lever.js';
 import * as ashby from './ashby.js';
@@ -9,6 +10,7 @@ import * as icims from './icims.js';
 
 // To add a site: write src/sites/<site>.js with an adapt() function, and add it here.
 const SITES = [greenhouse, lever, ashby, smartrecruiters, workable, icims];
+const NAMES = ['greenhouse', 'lever', 'ashby', 'smartrecruiters', 'workable', 'icims'];
 
 // shared() runs INSIDE the page, so it must stay self-contained.
 // The notes it leaves (data-os-*) are read by scanPage. Nothing a person can see changes.
@@ -47,7 +49,8 @@ function shared() {
   return { text, shown, note, fileName, star };
 }
 // Playwright runs this text in the page, so each site's function arrives whole.
-export const adaptPage = `(() => { delete document.documentElement.dataset.osClosed; delete document.documentElement.dataset.osLogin; const t = (${shared})(); ${SITES.map((s) => `(${s.adapt})(t);`).join('\n')} })()`;
+// One that breaks, because a site changed, only loses its own notes. The page is still read, and the AI can do the rest. Returns what broke.
+export const adaptPage = `(() => { delete document.documentElement.dataset.osClosed; delete document.documentElement.dataset.osLogin; const broke = []; let t; try { t = (${shared})(); } catch { return ['shared']; } ${SITES.map((s, i) => `try { (${s.adapt})(t); } catch { broke.push(${JSON.stringify(NAMES[i])}); }`).join('\n')} return broke; })()`;
 
 // Some companies show the Greenhouse or Ashby form inside their own page. Returns its address.
 export function embeddedForm() {
@@ -79,7 +82,7 @@ const STATES = 'Alabama AL Alaska AK Arizona AZ Arkansas AR California CA Colora
 const region = (s) => STATES.find(([full, ab]) => norm(s) === full || norm(s) === ab)?.[0] || norm(s);
 const country = (s) => { const n = norm(String(s).replace(/\(?\+\d[\d -]*\)?\s*$/, '')); return /^(usa?|united states( of america)?)$/.test(n) ? 'united states' : n; };
 
-export const isLocation = (label) => /^(current |your )?location( \(city\))?$/i.test(label);
+export const isLocation = (label) => /^(current |your )?location( \(city\))?$|^(localisation|lieu|wohnort|standort|ubicación|localização|localidad)( \((ville|stadt|ciudad|cidade)\))?$/i.test(label);
 const isPlace = (label) => isLocation(label) || /^city$/i.test(label);
 const isCountry = (label) => /^country( code)?$/i.test(label);
 export const locationOf = (p) => [p.city, p.state].filter(Boolean).join(', ');
@@ -107,6 +110,14 @@ export function datePart(label, v) {
 // Pick from a list that opens when clicked and filters as you type.
 // Never presses Enter: on these sites Enter takes whatever is highlighted, or sends the form.
 export async function fillList(h, f, value, pick) {
+  const r = await fillListOnce(h, f, value, pick);
+  // Some location boxes only know countries, so a city finds nothing there.
+  const home = loadProfile()?.country;
+  if (r.ok || r.options?.length || Array.isArray(value) || !home || !isPlace(f.label) || norm(value) !== norm(locationOf(loadProfile()))) return r;
+  const byCountry = await fillListOnce(h, { ...f, label: 'Country' }, home, pick);
+  return byCountry.ok ? byCountry : r;
+}
+async function fillListOnce(h, f, value, pick) {
   const all = Array.isArray(value) ? value : [value];
   const got = [];
   for (const want of all.map(String)) {
@@ -137,7 +148,7 @@ export async function fillList(h, f, value, pick) {
     }
     if (!o) {
       if (typing) await input.fill('').catch(() => {}); await h.closeLists();
-      return { ok: false, why: options.length ? 'not one of the options' : 'the list had nothing for this', options: options.slice(0, 20) };
+      return { ok: false, why: options.length ? 'not one of the options' : 'the list had nothing for this. If it asks for a place, it may only take a country', options: options.slice(0, 20) };
     }
     // The list may redraw between reading and clicking, so find the same choice again rather than wait.
     let clicked = false;

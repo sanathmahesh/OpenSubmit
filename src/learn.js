@@ -53,17 +53,18 @@ export async function openJob(h, url) {
   return v;
 }
 
-// The home-made controls on this page that an AI worked out before, as ordinary questions.
+// A plain question over a row of buttons to choose from. Clear enough to list on a site nobody has seen before.
+const CLEAR = (t) => /[?*]$/.test(t.about) || (t.peers.length === 2 && t.peers.every((p) => /^(yes|no)$/i.test(p)));
+// The home-made controls on this page as ordinary questions: rows of buttons, and what an AI worked out before.
 async function known(h) {
-  const { how } = site(hostOf(h));
-  if (!how || !Object.values(how).some((w) => w !== 'type')) return [];
+  const { how = {} } = site(hostOf(h));
   const s = await h.scan({ things: true });
   h.seen = null; // the numbers from the last look no longer count
   if (!s?.things || s.kind !== 'form') return [];
   const out = new Map();
   for (const t of s.things) {
     if (t.question || !t.about || out.has(t.about)) continue;
-    const way = how[print(t.about)];
+    const way = how[print(t.about)] || (isChip(t) && CLEAR(t) && 'chips');
     if (way === 'chips' && isChip(t)) {
       const on = s.things.filter((x) => x.about === t.about && x.on && t.peers.includes(x.name)).map((x) => x.name);
       out.set(t.about, { id: t.about, type: 'choice', options: t.peers, value: on.join('; '), section: t.section, required: t.required });
@@ -107,18 +108,23 @@ async function doIt(h, id, value, way, user_said) {
 }
 
 export async function fillLearned(h, answers, said = []) {
-  const { how = {} } = site(hostOf(h)); const way = (id) => how[print(id)];
+  const { how = {} } = site(hostOf(h)); const rows = new Set((await known(h)).filter((q) => q.type === 'choice').map((q) => q.id));
+  const way = (id) => how[print(id)] || (rows.has(id) && 'chips');
   const s = await h.scan(); const listed = new Set((s?.fields || []).map((f) => f.id));
   const mine = Object.entries(answers).filter(([id, v]) => !listed.has(id) && way(id) && v !== '' && v != null);
   const out = await h.fill(Object.fromEntries(Object.entries(answers).filter(([id]) => !mine.some(([m]) => m === id))), { confirmed: said });
   if (out.state) return out;
   // Boxes the usual way could not fill, where the AI found another way last time.
-  for (const p of out.problems) if (p.id in answers && way(p.id) && way(p.id) !== 'chips' && !Array.isArray(answers[p.id])) mine.push([p.id, answers[p.id]]);
+  // A box that went blank again may only take a suggestion, so that is tried next, also on a new site.
+  const took = (p) => way(p.id) || (p.page_says === '(blank)' && 'type');
+  const typed = new Set();
+  for (const p of out.problems) if (p.id in answers && !way(p.id) && took(p) && typeof answers[p.id] === 'string') { typed.add(p.id); mine.push([p.id, answers[p.id]]); } else if (p.id in answers && way(p.id) && way(p.id) !== 'chips' && !Array.isArray(answers[p.id])) mine.push([p.id, answers[p.id]]);
   for (const [id, v] of mine) {
     let r = { ok: true };
-    for (const x of [].concat(v)) { r = await doIt(h, id, x, way(id), said.includes(id)); if (!r.ok) break; }
+    for (const x of [].concat(v)) { r = await doIt(h, id, x, way(id) || (typed.has(id) && 'type'), said.includes(id)); if (!r.ok) break; }
     if (r.ok) { out.problems = out.problems.filter((p) => p.id !== id); if (!out.filled.includes(id)) out.filled.push(id); } else if (r.ask) { out.problems = out.problems.filter((p) => p.id !== id); if (!out.ask_user.includes(id)) out.ask_user.push(id); } else if (!out.problems.some((p) => p.id === id)) out.problems.push({ id, why: r.why, ...(r.options ? { options: r.options } : {}) });
   }
+  if (!out.problems.length) delete out.next_try;
   if (mine.length) { const now = await h.scan(); if (now) out.still_needed = now.fields.filter((f) => f.required && !f.value).map((f) => f.id); }
   return out;
 }
@@ -130,7 +136,7 @@ export async function autofillLearned(h) {
   // Boxes the profile's answer didn't stick in, where the AI found another way last time.
   const { how = {} } = site(hostOf(h));
   for (const p of [...out.problems]) {
-    const way = typeof p.wanted === 'string' && p.wanted !== '[personal]' && how[print(p.id)];
+    const way = typeof p.wanted === 'string' && p.wanted !== '[personal]' && (how[print(p.id)] || (p.page_says === '(blank)' && 'type'));
     if (!way || way === 'chips' || !(await doIt(h, p.id, p.wanted, way, false)).ok) continue;
     h.who[p.id] = 'your profile'; out.filled.push(p.id); out.problems = out.problems.filter((x) => x !== p); out.still_needed = out.still_needed?.filter((x) => x !== p.id);
   }
@@ -144,6 +150,7 @@ export async function autofillLearned(h) {
     const r = await doIt(h, q.id, v, 'chips', false); // act() looks the answer up again itself
     if (r.ok) out.filled.push(q.id);
   }
+  if (!out.problems.length) delete out.next_try;
   return out;
 }
 

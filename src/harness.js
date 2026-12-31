@@ -8,7 +8,7 @@ import { standingAnswer, standingConsent } from './standing.js';
 import { documentFor, keepPosting, readPosting, wrongDocument } from './tailor/documents.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { checkLink, isJobSite, neverOpen, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
-import { findSignIn } from './signin.js';
+import { findSignIn, SECRET } from './signin.js';
 import { Accounts } from './accounts.js';
 import { home, isSecret, loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
 
@@ -54,10 +54,10 @@ export const notADocument = (file) => {
 // Ways to say "take me to the form". Never "apply with ..." or "easy apply", which can send something straight away.
 export const APPLY = "^(apply|apply (now|here|online|today)|apply (for|to) (this |the )?(job|position|role|opening|vacancy|opportunity)( now| online)?|apply on (the )?(company|employer)('s)?( web)? ?site|start (my |your |an |the )?application|begin application|i.?m interested)$";
 // Ways to say "next page". Anything that also talks about sending is left alone.
-export const NEXT = '^(?!.*(\\bsubm|\\bsend|\\bfinish|\\bfinali|\\bcomplet|\\bconfirm|\\bplace|\\bapply|\\bpay))(next|continue|proceed|save (and|&) (next|continue|proceed)|(next|continue to|proceed to|go to)( the)?( next)? (step|page|section)|continue to [\\w ]{3,40}|next: [\\w ]{3,40})( ?[>\u2192\u203a\u00bb]+)?$';
+export const NEXT = '^(?!.*(\\bsubm|\\bsend|\\bfinish|\\bfinali|\\bcomplet|\\bconfirm|\\bplace|\\bapply|\\bpay))(next|continue|proceed|save (and|&) (next|continue|proceed)|(next|continue to|proceed to|go to)( the)?( next)? (step|page|section)|continue to [\\w ]{3,40}|next: [\\w ]{3,40}|weiter|nächster schritt|zum nächsten schritt|speichern und (weiter|fortfahren)|suivant|étape suivante|continuer|siguiente|siguiente paso|continuar|guardar y continuar|próximo|próxima|próxima etapa|seguinte|avanti|prosegui|continua|volgende|volgende stap|verder|nästa|fortsätt|næste|neste|fortsett|dalej|kontynuuj|次へ|次に進む|下一步|继续|다음)( ?[>\u2192\u203a\u00bb]+)?$';
 const SUBMIT = /^submit( application)?$/i;
 // Any wording that sends the application. Seeing one means this is the last page.
-export const FINAL = /^(\w+ (and|&) )?(submit|send|finish|complete)( (and|&) \w+)?( (my|your|the|this))?( job)?( application)?( now)?$|^\w+ (and|&) apply$/i;
+export const FINAL = /^(\w+ (and|&) )?(submit|send|finish|complete)( (and|&) \w+)?( (my|your|the|this))?( job)?( application)?( now)?$|^\w+ (and|&) apply$|^((jetzt|bewerbung|formular) )?(absenden|abschicken|senden|einreichen)$|^(envoyer|soumettre|valider)( (ma|la|votre) candidature)?$|^(enviar|finalizar)( (mi|la|a|minha) (solicitud|candidatura|inscripción))?$|^invia( (la )?candidatura)?$|^(verzenden|versturen|indienen)$|^(送信|提出|提交|提交申请|제출)$/i;
 const BLOCKED = /^just a moment|^access denied|attention required.*cloudflare|verify (that )?you( are|'re) (a )?human|are you a robot|pardon our interruption|unusual traffic/i;
 const stuck = (s) => s.kind === 'captcha' || s.kind === 'login';
 // Lists about these can hold a word like "Gender Studies" and still be ordinary questions.
@@ -73,6 +73,12 @@ const matches = (f, w) => {
   if (w.type === 'date') return f.value === want.split(/[/-]/).map((p, i) => p.padStart((f.format.split('/')[i] || '').length, '0')).join('/');
   if (w.type === 'text' || w.type === 'long_text') return sameText(f.value, want);
   const set = (s) => s.split('; ').map(key).sort().join('|');
+  // Some lists show less than what was picked, such as "+1" for "United States +1". That counts if the box changed when it was picked.
+  if (w.picked && !Array.isArray(w.picked) && /^(list|search|dropdown)$/.test(w.type) && f.value && f.value !== w.before) {
+    const dial = (x) => squash(x).match(/\+\d[\d -]*$/)?.[0]; // the country may also be written in another language, with the same dialing code
+    if (dial(w.picked) && dial(w.picked) === dial(f.value)) return true;
+    if (` ${squash(w.picked)} `.includes(` ${squash(f.value)} `) && !/^(yes|no|not|and|or|the|a)$/i.test(f.value)) return true;
+  }
   return set(f.value) === set(want);
 };
 
@@ -107,12 +113,14 @@ export const sendsIt = (el, { final, next }) => {
   return /\b(click|press|select|hit)(ing)?\b[^.]{0,20}\b(next|continue)\b(?![^.]*review)[^.]{0,40}\b(submit|send)/i.test(document.body.innerText);
 };
 
+// Problems with the control itself, not with the answer.
+const BY_HAND = /nothing for this|kept changing|disappeared|would not close|not on this page|Timeout|locator|element|intercept/i;
 const LOOK = 'OpenSubmit does not know this page, so find the way yourself: call look_at_page, then page_action to click towards the application form. If you get stuck, ask the user to look at the Chrome window.';
 
 export class Harness {
   constructor({ vault, mail } = {}) { this.accounts = new Accounts(vault, mail); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.reset(); }
   // lists: choices seen in an opened list that made the question the person's. started: something was already filled.
-  reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.fresh = null; this.trail = []; this.popup = null; }
+  reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.fresh = null; this.trail = []; this.popup = null; this.broke = new Set(); }
 
   async browser() {
     if (this.page && !this.page.isClosed()) return this.page;
@@ -123,6 +131,7 @@ export class Harness {
     const opts = { ...launchOptions(), headless: process.env.OPENSUBMIT_HEADLESS === '1', viewport: process.env.OPENSUBMIT_HEADLESS === '1' ? { width: 1280, height: 900 } : null };
     if (process.env.OPENSUBMIT_CHROME) opts.executablePath = process.env.OPENSUBMIT_CHROME; else opts.channel = 'chrome';
     this.ctx = await chromium.launchPersistentContext(lockBrowserFolder(), opts);
+    this.ctx.setDefaultTimeout(10000); this.ctx.setDefaultNavigationTimeout(30000); // a stuck click should not hold up the rest for long
     this.page = this.ctx.pages()[0] || (await this.ctx.newPage());
     this.ctx.on('page', async (p) => { if ((await p.opener().catch(() => null)) === this.page) this.popup = p; });
     return this.page;
@@ -135,13 +144,21 @@ export class Harness {
       if (arg.mark !== undefined || arg.markButton) return null;
       return { url: this.page.url(), title: g.title, heading: g.heading, step: '', kind: g.over || 'login', signin: g, fields: [], buttons: [], errors: [] };
     }
-    await this.page.evaluate(adaptPage);
+    const broke = await this.page.evaluate(adaptPage).catch((e) => { if (/closed|destroyed|navigat|crash/i.test(e.message)) throw e; return ['shared']; });
+    for (const b of broke) if (!this.broke.has(b)) { this.broke.add(b); this.log?.event('built-in help stopped working here', b); }
     if (arg.mark !== undefined || arg.markButton || arg.things) this.token = (this.token || 0) + 1;
     const s = await this.page.evaluate(scanPage, { ...arg, apply: APPLY, token: this.token });
     if (!s) return s;
     if (BLOCKED.test(s.title) || BLOCKED.test(s.heading)) s.kind = 'captcha';
     // A password or code box that looks like a plain text box is never listed.
-    if (s.fields.some(isSecret)) { s.fields = s.fields.filter((f) => !isSecret(f)); s.kind = 'login'; }
+    const kept = s.fields.filter(isSecret);
+    if (kept.length) {
+      s.fields = s.fields.filter((f) => !isSecret(f));
+      // A form may ask for the password of a portfolio. That box stays the person's, and the rest of the form goes on.
+      if (s.kind === 'form' && s.fields.length > 3 && kept.every((f) => /portfolio|website|work samples?|case stud/i.test(f.label))) s.yours = kept.map((f) => ({ label: f.label, needed: f.required && !f.value }));
+      else s.kind = 'login';
+    }
+    for (const t of s.things || []) if (t.kind === 'box' && SECRET.test(t.name)) t.value = '';
     for (const f of s.fields) {
       f.step = s.step;
       if (['dropdown', 'search', 'list'].includes(f.type)) {
@@ -241,13 +258,13 @@ export class Harness {
     if (!landed.url) { await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The link led somewhere else, so it was closed: ${landed.why}. Tell the user.`, questions: [] }; }
     let s = await this.settle();
     this.landedOn = null;
-    s = await this.unframe(s);
     this.job = s.heading || s.title;
-    const posting = await readPosting(this.page);
-    s = await this.reach(s);
+    // If the known way breaks somewhere, the AI goes on from wherever that left the page.
+    let posting = null;
+    try { s = await this.unframe(s); this.job = s.heading || s.title; posting = await readPosting(this.page); s = await this.reach(s); } catch (e) { this.broke.add(`the way to the form (${e.message.split('\n')[0].slice(0, 100)})`); s = await this.settle(); }
     const bad = await this.wrongPlace();
     if (bad) return bad;
-    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); keepPosting(this.log, posting); if (this.landedOn) this.log.alsoAt(this.landedOn); }
+    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); if (posting) keepPosting(this.log, posting); for (const b of this.broke) this.log.event('built-in help stopped working here', b); if (this.landedOn) this.log.alsoAt(this.landedOn); }
     return this.view(s);
   }
   // A form shown in a frame is opened by itself, because scanPage only reads the top page.
@@ -336,6 +353,8 @@ export class Harness {
         ...(!f.value && savedAnswer(f) !== undefined ? { answer_used_before: savedAnswer(f) } : {}),
       })),
       ...(s.errors.length ? { errors_on_page: s.errors } : {}),
+      ...(s.yours?.length ? { left_to_the_user: s.yours.map((x) => x.label) } : {}),
+      ...(s.captcha && s.kind === 'form' ? { captcha: 'There is a CAPTCHA on this form. Fill in everything else first. The user does the CAPTCHA at the end, in the Chrome window.' } : {}),
     };
   }
   async questions() {
@@ -394,6 +413,7 @@ export class Harness {
       await at('field').fill(String(value));
       // Boxes that shape a date as it is typed ignore text that arrives all at once.
       if (f.format && (await at('field').inputValue()) !== String(value)) { await at('field').click(); await at('field').fill(''); await at('field').pressSequentially(String(value), { delay: 30 }); }
+      if (f.calendar) await this.page.keyboard.press('Escape'); // closes the calendar, and keeps the date
       await at('field').blur();
     }
     else if (f.type === 'select') {
@@ -427,12 +447,12 @@ export class Harness {
       if (list.length) picked = targets.map((t) => f.options[Number(t.slice(4))]);
       for (const t of targets) await this.tick(at(t), on);
     } else if (f.type === 'dropdown') {
-      await at('field').click();
+      await this.clickOn(at('field'));
       const options = await this.waitOptions();
       if (this.mustAsk(f, options) || !own(options)) { await this.closeLists(); return { ask: true }; }
       const o = pick(value, options);
       if (!o) { await this.closeLists(); return { ok: false, why: 'not one of the options', ...closest(value, options) }; }
-      await this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first().click();
+      await this.clickOn(this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first());
       picked = o;
     } else if (f.type === 'search') return this.fillSearch(f, value, at, own, () => value);
     return { ok: true, picked };
@@ -470,9 +490,20 @@ export class Harness {
     if (!Array.isArray(value)) return { ok, ...why };
     return { ok: picked.length > 0, picked, left_out: missed.map((m) => ({ value: m.value, why: m.why, options: m.options })), ...(picked.length ? {} : why) };
   }
+  // Some sites lay part of the control itself over the box, and a cookie bar can lie over anything. A plain click waits for ever on both.
+  async clickOn(spot) {
+    try { await spot.click({ timeout: 3000 }); return; } catch (e) { if (!/Timeout|intercept/i.test(e.message)) throw e; }
+    const own = await spot.evaluate((el) => {
+      const r = el.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      let p = el; for (let i = 0; i < 3 && p.parentElement && p.parentElement !== document.body; i++) p = p.parentElement;
+      const b = t?.closest('button, a, input[type="submit"]');
+      return Boolean(t) && p.contains(t) && (!b || b === el || b.contains(el) || el.contains(b));
+    });
+    if (own) await spot.click({ force: true, timeout: 3000 }); else await spot.evaluate((el) => el.click());
+  }
   async openSearch(at) {
     const b = await at('field').boundingBox();
-    if (b && b.width > 4 && b.height > 4) await at('field').click(); else { await at('box').click(); await at('field').focus(); }
+    if (b && b.width > 4 && b.height > 4) await this.clickOn(at('field')); else { await this.clickOn(at('box')); await at('field').focus(); }
   }
   async searchOne(f, value, at, now, undo, had) {
     const steps = value.split(' > ');
@@ -485,22 +516,23 @@ export class Harness {
         if (list.length > had) {
           const got = list.at(-1);
           if (this.mustAsk(f, [got])) return { ask: true };
-          if (same(got, steps[i])) return { ok: true, picked: got };
+          if (same(got, steps[i]) || pickPlace(f.label, steps[i], [got])) return { ok: true, picked: got };
           await undo(had);
           return { ok: false, why: `the site picked "${got}" by itself, so I removed it`, options: [got] };
         }
       }
       options = await this.waitOptions();
-      o = pick(steps[i], options);
+      const choose = (list) => pick(steps[i], list) || pickPlace(f.label, steps[i], list);
+      o = choose(options);
       // Slow sites show the old list for a moment after a search.
-      for (let t = 0; !o && t < 6; t++) { await this.page.waitForTimeout(250); options = await this.page.evaluate(openOptions); o = pick(steps[i], options); }
+      for (let t = 0; !o && t < 6; t++) { await this.page.waitForTimeout(250); options = await this.page.evaluate(openOptions); o = choose(options); }
       if (this.mustAsk(f, options)) return { ask: true };
       if (!o) {
         await this.scan({ mark: f.id }); await at('field').fill('', { force: true }); await this.closeLists();
         if ((await now()).length > had) await undo(had);
         return { ok: false, why: 'not on this site\'s list', ...closest(steps[i], options), ...(steps.length === 1 && options.length <= 15 ? { tip: 'If these are groups and the right choice is inside one, write it as "Group > Choice". If nothing fits, leave it blank.' } : {}) };
       }
-      await this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first().click();
+      await this.clickOn(this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first());
       await this.page.waitForTimeout(400);
     }
     return { ok: true, picked: o };
@@ -542,7 +574,7 @@ export class Harness {
         if (r.ask) { delete this.wanted[id]; out.ask_user.push(id); continue; }
         if (!r.ok) { this.trouble[id] = r.why; out.problems.push({ id, ...r, ok: undefined, ...(f.required ? {} : { optional: 'if nothing fits, answer it with "" to leave it blank' }) }); continue; }
         if (r.left_out) out.problems.push({ id, why: 'some answers have no exact match on this site\'s list, so they were left out', left_out: r.left_out });
-        this.wanted[id] = { value, type: f.type, picked: r.picked }; if (!retry) this.who[id] = saved ? 'you, saved during setup' : confirmed.includes(id) ? 'you' : by;
+        this.wanted[id] = { value, type: f.type, picked: r.picked, before: retry ? this.wanted[id]?.before : f.value }; if (!retry) this.who[id] = saved ? 'you, saved during setup' : confirmed.includes(id) ? 'you' : by;
         if (confirmed.includes(id)) this.confirmed.add(id);
       }
       await this.closeLists();
@@ -561,6 +593,8 @@ export class Harness {
       }
     }
     out.still_needed = after.fields.filter((f) => f.required && !f.value).map((f) => f.id);
+    // The usual way of working a control failed. The AI can look at the page and do it step by step.
+    if (out.problems.some((x) => x.wanted !== undefined || BY_HAND.test(x.why))) out.next_try = 'Some controls did not work the usual way. Call look_at_page and use page_action on them, one step at a time.';
     return out;
   }
 
@@ -658,12 +692,15 @@ export class Harness {
       // Greenhouse, Lever and Ashby are one page, so the record and the picture are made here.
       if (!s.errors.length && !Object.keys(this.trouble).length && !s.fields.some((f) => f.required && !f.value)) this.log?.status('ready');
       await this.shot('before-submit.png');
-      return { ...this.view(s), state: 'last_page', message: 'This looks like the last page: there is no Next button, or it would send the application. Ask the user to check it, and don\'t press Submit.' };
+      const sure = s.buttons.some((b) => FINAL.test(b.text));
+      return { ...this.view(s), state: 'last_page', message: 'This looks like the last page: there is no Next button, or it would send the application. Ask the user to check it, and don\'t press Submit.', ...(sure ? {} : { tip: 'No Submit button was found either. If more pages should follow, call look_at_page and find the button that leads on.' }) };
     }
     this.started = true; this.wanted = {}; this.byHand = {};
     const n = await this.settle(s);
     if (n.step === s.step && n.url === s.url && n.errors.length) return { ...this.view(n), message: 'The site did not accept this page. Fix these first.' };
     if (n.kind === 'review') { this.log?.status('ready'); await this.shot('before-submit.png'); }
+    const ids = (x) => JSON.stringify(x.fields.map((f) => f.id));
+    if (n.kind === 'form' && n.step === s.step && n.url === s.url && ids(n) === ids(s)) return { ...this.view(n), message: 'The page did not move on, and it gives no reason. Call look_at_page to see what is missing, and use page_action for it.' };
     return this.view(n);
   }
   // Saves the page to the log. If a box no longer says what we typed, the person changed it, so the log says so.
@@ -682,7 +719,7 @@ export class Harness {
       if (await findSignIn(this.page)) { this.log.event('no picture saved', 'sign-in page'); return; }
       const mask = [];
       for (const fr of this.page.frames()) {
-        await fr.evaluate(tagPersonal, { source: PERSONAL_SOURCE, values: [...this.secret] });
+        await fr.evaluate(tagPersonal, { source: `${PERSONAL_SOURCE}|pass ?word`, values: [...this.secret] });
         mask.push(fr.locator('[data-opensubmit-private]'));
       }
       await this.page.screenshot({ path: path.join(this.log.dir, name), fullPage: true, mask, maskColor: '#000000' });
@@ -694,7 +731,8 @@ export class Harness {
     const stop = [];
     if (loadConfig().auto_submit !== true) stop.push('auto-submit is off, so the user presses Submit');
     if (!this.log) stop.push('no job was opened with open_job');
-    if (s.kind === 'captcha' || s.kind === 'login') stop.push(`the page needs the user (${s.kind})`);
+    if (stuck(s) || s.captcha) stop.push(`the page needs the user (${s.captcha ? 'captcha' : s.kind})`);
+    if (s.yours?.some((x) => x.needed)) stop.push('a password box is left for the user');
     if (s.errors.length) stop.push(`the page shows errors: ${s.errors.join(', ')}`);
     const blank = s.fields.filter((f) => f.required && !f.value).map((f) => f.id);
     for (const [step, list] of Object.entries(this.log?.rec.pages || {})) if (step !== (s.step || 'form')) blank.push(...list.filter((f) => f.required && !f.answer).map((f) => `${step}: ${f.question}`));

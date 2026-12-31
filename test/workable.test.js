@@ -32,8 +32,12 @@ after(async () => { await h.close(); site.stop(); fs.rmSync(process.env.OPENSUBM
 
 test('a closed job stops right away', async () => { assert.equal((await h.open(`${site.url}/closed/j/1`)).state, 'closed'); });
 
-test('a Turnstile check goes to the person', async () => {
-  assert.equal((await h.open(`${site.url}/captcha/j/1`)).state, 'captcha');
+test('a Turnstile check on the form is left for the person, and Submit waits for it', async () => {
+  const v = await h.open(`${site.url}/captcha/j/1`);
+  assert.equal(v.state, 'form'); assert.match(v.captcha, /The user does the CAPTCHA/);
+  store.saveConfig({ auto_submit: true });
+  const r = await h.submit(); assert.equal(r.state, 'not_submitted'); assert.match(r.why.join(' | '), /captcha/);
+  store.saveConfig({ auto_submit: false });
   assert.equal(await win('__submits'), 0);
 });
 
