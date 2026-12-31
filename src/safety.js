@@ -25,6 +25,18 @@ export const isJobSite = (host) => KNOWN.includes(owner(host));
 // These limit or ban accounts that use tools like this.
 export const neverOpen = (url) => /(^|\.)(linkedin|indeed|glassdoor|ziprecruiter)\.[a-z.]+$/i.test(new URL(url).hostname);
 
+// Hiring systems and sign-in services that companies send applicants to. An account may be made on these, and on the job's own site.
+const HIRING = [...KNOWN, 'successfactors.com', 'successfactors.eu', 'sapsf.com', 'sapsf.eu', 'oraclecloud.com', 'jobvite.com', 'ultipro.com', 'ukg.com', 'adp.com', 'paylocity.com', 'paycomonline.net', 'paycor.com', 'bamboohr.com', 'avature.net', 'brassring.com', 'dayforcehcm.com', 'eightfold.ai', 'phenompeople.com', 'applytojob.com', 'breezy.hr', 'recruitee.com', 'teamtailor.com', 'personio.com', 'personio.de', 'pinpointhq.com', 'csod.com', 'silkroad.com', 'peopleadmin.com', 'pageuppeople.com', 'governmentjobs.com', 'jobs2web.com', 'comeet.com', 'rippling.com', 'auth0.com', 'okta.com', 'b2clogin.com', 'amazoncognito.com'];
+// The person's own big accounts, such as Google or LinkedIn. These are never touched.
+export const isPersonalLogin = (host) => SIGN_IN_SITES.includes(host) || ['google.com', 'microsoft.com', 'linkedin.com', 'apple.com', 'facebook.com'].includes(owner(host));
+// May an account be made or used on this page, for a job that was opened at these addresses?
+export const mayHaveAccount = (pageUrl, jobUrls) => {
+  if (!checkLink(pageUrl).url || neverOpen(pageUrl)) return false;
+  const host = new URL(pageUrl).hostname; const at = owner(host);
+  if (isPersonalLogin(host)) return false;
+  return HIRING.includes(at) || jobUrls.filter(Boolean).some((j) => owner(new URL(j).hostname) === at);
+};
+
 // Returns the address to open, or why not. Old http links are opened as https.
 export function checkLink(link) {
   let u;
@@ -41,10 +53,16 @@ export function checkLink(link) {
 }
 
 // Job links sometimes carry a login token. Those parts never reach the log.
+// On some sites "token" or "code" is the job's own number, and without it two jobs would look like one.
+const jobNumber = (u, k) => {
+  const v = u.searchParams.get(k); const at = u.hostname + u.pathname;
+  if (k === 'token') return owner(u.hostname) === 'greenhouse.io' && u.pathname.startsWith('/embed/job_app') && /^\d+$/.test(v);
+  return k === 'code' && /^[\w.-]{1,16}$/.test(v) && /job|career|position|vacanc|requisition|opening/i.test(at) && !/log-?in|sign-?in|auth|verif|callback|sso|activat|confirm/i.test(at);
+};
 export function cleanUrl(link) {
   const u = new URL(link);
   u.username = ''; u.password = '';
-  for (const k of [...u.searchParams.keys()]) if (/token|secret|passw|session|^(auth|code|otp|ticket|sid|jwt|sig|signature)$/i.test(k)) u.searchParams.delete(k);
+  for (const k of [...u.searchParams.keys()]) if (/token|secret|passw|session|^(auth|code|otp|ticket|sid|jwt|sig|signature)$/i.test(k) && !jobNumber(u, k)) u.searchParams.delete(k);
   if (/token|code=|jwt|session/i.test(u.hash)) u.hash = '';
   return u.href;
 }
@@ -55,7 +73,7 @@ export function signInWarning(pageUrl, jobUrl) {
   if (!p.url) return `Do not sign in: ${p.why}.`;
   const u = new URL(pageUrl);
   if (u.protocol !== 'https:' && !testing()) return 'Do not sign in: this page is not encrypted (http).';
-  if (jobUrl && owner(u.hostname) !== owner(new URL(jobUrl).hostname) && !SIGN_IN_SITES.includes(u.hostname)) return `This sign-in page is on ${u.hostname}, not the site the job link was on. Check the address before signing in.`;
+  if (jobUrl && !mayHaveAccount(pageUrl, [jobUrl]) && !SIGN_IN_SITES.includes(u.hostname)) return `This sign-in page is on ${u.hostname}, not the site the job link was on. Check the address before signing in.`;
   return null;
 }
 
@@ -71,7 +89,11 @@ export function lockBrowserFolder() {
   }
   const file = path.join(dir, 'Default', 'Preferences');
   let prefs = {};
-  try { prefs = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') return dir; }
+  try { prefs = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+    if (e.code === 'EACCES' || e.code === 'EPERM') throw new Error(`${file} can't be read, so OpenSubmit can't switch off Chrome's own password saving.`);
+    if (e.code !== 'ENOENT') fs.renameSync(file, `${file}.broken`); // Chrome would throw a broken one away too. Logins are kept elsewhere
+  }
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) prefs = {};
   prefs.credentials_enable_service = false;
   prefs.credentials_enable_autosignin = false;
   prefs.net = { ...prefs.net, network_prediction_options: 2 }; // no connections to pages nobody opened

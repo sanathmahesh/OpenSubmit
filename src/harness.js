@@ -266,12 +266,12 @@ export class Harness {
     return s;
   }
   async passSignIn(s) {
-    let r = await this.accounts.signIn(this.page);
+    let r = await this.accounts.signIn(this.page, [this.url, this.log?.rec.url]);
     if (r.again) { // the emailed link is done, so start from the job and sign in
       await this.page.goto(this.url, { waitUntil: 'domcontentloaded' });
       const now = await this.reachForm(await this.settle());
       if (now.kind !== 'login') return now;
-      r = await this.accounts.signIn(this.page);
+      r = await this.accounts.signIn(this.page, [this.url, this.log?.rec.url]);
       if (r.again) r = { why: 'the site keeps asking to verify the email' };
     }
     if (!r.done) { this.signInWhy = r.why; return this.scan(); }

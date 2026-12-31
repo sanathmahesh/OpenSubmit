@@ -191,7 +191,7 @@ export async function setup(say, ask) {
   }
 
   if (ask) await askStanding(say, ask);
-  if (ask && !loadConfig().auto_login) await (await import('./accounts-cli.js')).askAutoLogin(say, ask);
+  if (ask && !(loadConfig().auto_login && loadConfig().auto_login_sites === 'all')) await (await import('./accounts-cli.js')).askAutoLogin(say, ask);
   if (ask && loadConfig().auto_login && !loadConfig().asked_email_codes) await (await import('./accounts-cli.js')).askEmailCodes(say, ask);
   if (ask && !loadConfig().auto_submit && !loadConfig().asked_auto_submit) await askAutoSubmit(say, ask);
 

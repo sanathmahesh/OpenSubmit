@@ -20,7 +20,7 @@ opensubmit facts              what you told it that isn't in your resume (--forg
 opensubmit tailoring          how freely your AI may fit your resume to each job
 opensubmit tracker            every application and its status, on a page only you can open
 opensubmit log                what you applied to, and what looks off
-opensubmit auto-login on      make Workday accounts and sign in by itself
+opensubmit auto-login on      make accounts on job sites and sign in by itself
 opensubmit accounts           which accounts it has (save, show or forget one with its job link)
 opensubmit mail connect       read emailed codes from a Gmail inbox you choose ("mail off" stops it)
 opensubmit sign-out           delete the saved Chrome logins

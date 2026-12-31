@@ -1,9 +1,10 @@
 // Reads one kind of email: the code or link a company sends to check an address. Off unless the person connects an inbox.
 // - the person picks the inbox: a separate one for applications, or their normal one
 // - the inbox is opened read-only. Only new mail is looked at, and only while a sign-in is waiting for it
-// - a link counts only if it goes to the exact site being signed in to, a code only if Workday really sent it for that company
+// - a link counts only if it goes to the exact site being signed in to, a code only if the site itself, or the hiring system behind it, really sent it
 // - no mail, code or link is returned to the AI, logged, saved or put in an error
 import { loadConfig, saveConfig } from './store.js';
+import { owner } from './safety.js';
 
 const slot = (address) => `mailbox:${address.toLowerCase()}`;
 const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
@@ -39,11 +40,15 @@ export function confirmLink(mail, site, accountSite) {
   return found.size === 1 ? [...found][0] : null; // two different ones: a person has to choose
 }
 
-// The one code in this email, if Workday sent it for this company, or null.
+// Who sends the mail for a site. Most send it from their own address.
+const SENDERS = { 'myworkdayjobs.com': ['myworkday.com', 'workday.com'], 'myworkdaysite.com': ['myworkday.com', 'workday.com'], 'taleo.net': ['taleo.net', 'oracle.com'], 'oraclecloud.com': ['oraclecloud.com', 'oracle.com'], 'sapsf.com': ['sapsf.com', 'successfactors.com'], 'sapsf.eu': ['sapsf.eu', 'successfactors.eu', 'successfactors.com'] };
+// The one code in this email, if that site really sent it, or null.
 export function confirmCode(mail, site) {
-  if (!/(^|\.)(myworkday|workday)\.com$/.test(realSender(mail.headers || []) || '')) return null;
+  const host = site.split('/')[0]; const own = owner(host); const from = realSender(mail.headers || []);
+  if (!from || !(SENDERS[own] || [own]).includes(owner(from))) return null;
   const words = flat(`${mail.subject || ''} . ${mail.text || (mail.html || '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')}`);
-  const company = plain(site.includes('/') ? site.split('/')[1] : site.split('.')[0]);
+  // One system sends for many companies, so the email has to name this one.
+  const company = SENDERS[own] ? plain(site.includes('/') ? site.split('/')[1] : site.split('.')[0]) : '';
   if (!plain(`${mail.from?.address} ${mail.from?.name} ${words}`).includes(company)) return null;
   const codes = new Set([...words.matchAll(/\bcode\b[^0-9]{0,80}?\b(\d{4,8})\b|\b(\d{4,8})\b[^0-9]{0,40}?\bcode\b/gi)].map((m) => m[1] || m[2]));
   return codes.size === 1 ? [...codes][0] : null;
