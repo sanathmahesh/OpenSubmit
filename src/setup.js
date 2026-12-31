@@ -28,10 +28,10 @@ export const findChrome = () => {
 };
 
 // .cmd files on Windows only run through a shell, so quote what goes in.
-const run = (exe, args, timeout = 60000) => {
+const run = (exe, args, timeout = 60000, cwd = undefined) => {
   const shell = win && /\.(cmd|bat)$/i.test(exe);
   const q = (s) => (/^[\w./:\\=@-]+$/.test(s) ? s : `"${s}"`);
-  const r = spawnSync(shell ? q(exe) : exe, shell ? args.map(q) : args, { shell, encoding: 'utf8', timeout, windowsHide: true });
+  const r = spawnSync(shell ? q(exe) : exe, shell ? args.map(q) : args, { shell, cwd, encoding: 'utf8', timeout, windowsHide: true });
   return { ok: r.status === 0, out: `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`.trim() };
 };
 
@@ -48,15 +48,28 @@ const swapIn = (fill) => {
   fs.renameSync(next, appDir());
 };
 
+const npm = () => { const n = onPath('npm'); if (!n) throw new Error('npm is missing. It comes with Node: https://nodejs.org'); return n; };
+const gotIt = (r, what) => { if (!r.ok) throw new Error(`${what}: ${r.out.split('\n').find((l) => /error/i.test(l)) || r.out || 'no answer'}`); };
+// Puts OpenSubmit in place with exactly the packages it was tested with, each one checked against its fingerprint in package-lock.json.
+// npm skips that list for anything installed from a link, and would take whatever version is newest that day.
+const settleIn = (from, next) => {
+  const to = path.join(next, 'node_modules', 'opensubmit'); const at = path.join(next, 'opensubmit'); // npm won't work inside a node_modules folder
+  fs.cpSync(from, at, { recursive: true, filter: (p) => p !== path.join(from, 'node_modules') });
+  gotIt(run(npm(), ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], 5 * 60000, at), 'Could not get the packages OpenSubmit needs');
+  fs.rmSync(path.join(next, 'node_modules'), { recursive: true, force: true, maxRetries: 5 });
+  fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(at, to);
+};
+
 // npx keeps using the first copy it downloaded, so updates go through npm.
 export const SOURCE = 'https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz';
 export function update(source = process.env.OPENSUBMIT_SOURCE || SOURCE) {
   if (path.relative(appDir(), pkgDir).startsWith('..')) throw new Error(`This copy runs from ${pkgDir}. Update it with "git pull" and "npm install" there.`);
-  const npm = onPath('npm');
-  if (!npm) throw new Error('npm is missing. It comes with Node: https://nodejs.org');
   swapIn((next) => {
-    const r = run(npm, ['install', '--prefix', next, '--prefer-online', '--no-audit', '--no-fund', '--ignore-scripts', source], 5 * 60000);
-    if (!r.ok) throw new Error(`Could not download the new version: ${r.out.split('\n').find((l) => /error/i.test(l)) || r.out}`);
+    const got = path.join(next, 'download'); fs.mkdirSync(got);
+    // npm 12 and newer only installs from a link when told to.
+    gotIt(run(npm(), ['install', '--prefix', got, '--allow-remote=all', '--prefer-online', '--no-audit', '--no-fund', '--ignore-scripts', source], 5 * 60000), 'Could not download the new version');
+    settleIn(path.join(got, 'node_modules', 'opensubmit'), next);
+    fs.rmSync(got, { recursive: true, force: true, maxRetries: 5 });
   });
   return JSON.parse(fs.readFileSync(path.join(appDir(), 'node_modules', 'opensubmit', 'package.json'), 'utf8')).version;
 }
@@ -65,7 +78,7 @@ export function update(source = process.env.OPENSUBMIT_SOURCE || SOURCE) {
 export function installCopy(from = pkgDir) {
   const modules = path.dirname(from);
   if (path.basename(modules) !== 'node_modules' || !/[\\/]_npx[\\/]/.test(from)) return from;
-  swapIn((next) => fs.cpSync(modules, path.join(next, 'node_modules'), { recursive: true, filter: (p) => path.basename(p) !== '.bin' }));
+  swapIn((next) => settleIn(from, next));
   return path.join(appDir(), 'node_modules', path.basename(from));
 }
 

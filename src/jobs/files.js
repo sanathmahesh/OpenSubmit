@@ -1,5 +1,6 @@
 // Small, safe file helpers for the job list. Everything stays in the person's own OpenSubmit folder.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { home } from '../store.js';
 
@@ -26,8 +27,11 @@ export const lock = (name) => {
       return () => fs.rmSync(file, { force: true });
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      let pid = 0; try { pid = Number(fs.readFileSync(file, 'utf8')); } catch { /* it was just let go */ }
-      if (pid && alive(pid)) return null;
+      let pid = 0; let made; try { made = fs.statSync(file).mtimeMs; pid = Number(fs.readFileSync(file, 'utf8')); } catch { continue; /* it was just let go */ }
+      // A lock from before the computer restarted is dead, even if its number now belongs to another program.
+      const old = made < Date.now() - os.uptime() * 1000 - 60000;
+      // For a moment after it is made, a lock has no number in it yet.
+      if (!old && (pid ? alive(pid) : Date.now() - made < 5000)) return null;
       fs.rmSync(file, { force: true });
     }
   }

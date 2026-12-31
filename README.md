@@ -22,7 +22,7 @@ You need two things first:
 Then open a terminal (Terminal on a Mac, PowerShell on Windows) and paste this:
 
 ```
-npx https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz setup
+npx --allow-remote=all https://github.com/sanathmahesh/OpenSubmit/archive/refs/heads/main.tar.gz setup
 ```
 
 If it asks "Ok to proceed?", type `y`. Setup checks Chrome, connects OpenSubmit to Claude Code and Codex if you have them, asks for your resume, and asks the visa, salary and personal questions most forms repeat. You can skip any of them. To update later, run `~/.opensubmit/opensubmit update`.

@@ -44,11 +44,11 @@ jobs:
       - name: A scheduled run, and this computer's own scheduler
         run: node --test test/real-ai.test.js test/schedule.test.js
         env: { OPENSUBMIT_TEST_SCHEDULER: '1' }
-      - name: Set up from a packed copy, the way npx does it
+      - name: Set up from a copy like the one GitHub serves, the way npx does it
         run: |
-          file=$(npm pack --silent)
-          npx --yes "./$file" setup
-      - run: test -d ~/.opensubmit/app/node_modules/opensubmit
+          git archive --prefix=OpenSubmit-main/ -o opensubmit.tar.gz HEAD
+          npx --yes ./opensubmit.tar.gz setup
+      - run: test -d ~/.opensubmit/app/node_modules/opensubmit/node_modules/playwright-core
       # Claude Code only starts servers in folders a person has trusted, so check the entry here and start the server ourselves.
       - run: claude mcp list | tee claude.txt && grep "opensubmit:.*cli.js mcp" claude.txt
       - name: The installed copy answers an AI
