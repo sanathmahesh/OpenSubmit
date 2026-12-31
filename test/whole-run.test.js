@@ -86,6 +86,9 @@ test('filled forms stay open side by side until the person sends them', async ()
 
     assert.deepEqual((await call('confirm_submitted')).also_submitted, ['Test Engineer']);
 
+    // One that was ready for Submit is watched again once it is back in front.
+    h.log.status('ready'); await call('open_job', { url: `${b.url}/lever/job-2` }); await call('open_job', { url: first }); assert.equal(h.page, filled); assert.ok(h.watching);
+
     // A job that was given up doesn't keep a tab.
     await call('finish_job', { id: one.job.id, result: 'skipped' });
     assert.equal((await call('open_job', { url: `${b.url}/lever/job-1` })).waiting_in_chrome, undefined);

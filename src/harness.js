@@ -311,6 +311,7 @@ export class Harness {
     Object.assign(this, p, { parked, busy, turn: turn + 1 });
     if (empty && empty !== this.page) await empty.close().catch(() => {});
     await this.page.bringToFront().catch(() => {});
+    if (this.log.rec.status === 'ready') this.watch(); // it was on its last page, so the person may press Submit any moment
     return { ...this.view(await this.scan()), still_filled: 'This form was still open, with everything filled in before.' };
   }
   // The job was given up, so its tab need not be kept.
