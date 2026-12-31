@@ -9,6 +9,7 @@ import * as icims from './icims.js';
 
 // To add a site: write src/sites/<site>.js with an adapt() function, and add it here.
 const SITES = [greenhouse, lever, ashby, smartrecruiters, workable, icims];
+const NAMES = ['greenhouse', 'lever', 'ashby', 'smartrecruiters', 'workable', 'icims'];
 
 // shared() runs INSIDE the page, so it must stay self-contained.
 // The notes it leaves (data-os-*) are read by scanPage. Nothing a person can see changes.
@@ -47,7 +48,8 @@ function shared() {
   return { text, shown, note, fileName, star };
 }
 // Playwright runs this text in the page, so each site's function arrives whole.
-export const adaptPage = `(() => { delete document.documentElement.dataset.osClosed; delete document.documentElement.dataset.osLogin; const t = (${shared})(); ${SITES.map((s) => `(${s.adapt})(t);`).join('\n')} })()`;
+// One that breaks, because a site changed, only loses its own notes. The page is still read, and the AI can do the rest. Returns what broke.
+export const adaptPage = `(() => { delete document.documentElement.dataset.osClosed; delete document.documentElement.dataset.osLogin; const broke = []; let t; try { t = (${shared})(); } catch { return ['shared']; } ${SITES.map((s, i) => `try { (${s.adapt})(t); } catch { broke.push(${JSON.stringify(NAMES[i])}); }`).join('\n')} return broke; })()`;
 
 // Some companies show the Greenhouse or Ashby form inside their own page. Returns its address.
 export function embeddedForm() {
@@ -79,7 +81,7 @@ const STATES = 'Alabama AL Alaska AK Arizona AZ Arkansas AR California CA Colora
 const region = (s) => STATES.find(([full, ab]) => norm(s) === full || norm(s) === ab)?.[0] || norm(s);
 const country = (s) => { const n = norm(String(s).replace(/\(?\+\d[\d -]*\)?\s*$/, '')); return /^(usa?|united states( of america)?)$/.test(n) ? 'united states' : n; };
 
-export const isLocation = (label) => /^(current |your )?location( \(city\))?$/i.test(label);
+export const isLocation = (label) => /^(current |your )?location( \(city\))?$|^(localisation|lieu|wohnort|standort|ubicación|localização|localidad)( \((ville|stadt|ciudad|cidade)\))?$/i.test(label);
 const isPlace = (label) => isLocation(label) || /^city$/i.test(label);
 const isCountry = (label) => /^country( code)?$/i.test(label);
 export const locationOf = (p) => [p.city, p.state].filter(Boolean).join(', ');
