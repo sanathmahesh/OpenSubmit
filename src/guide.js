@@ -1,12 +1,15 @@
-// For sites OpenSubmit doesn't know. The AI looks at what is on the page and chooses what to click or type.
+// For sites OpenSubmit doesn't know, and for every place where the built-in way gets stuck. The AI looks at what is on the page and chooses what to click or type.
 // It never gets the browser itself: every step comes through here, and code decides if that step is allowed.
+import path from 'node:path';
 import { FINAL, NEXT, APPLY, sendsIt } from './harness.js';
 import { checkLink, neverOpen } from './safety.js';
-import { needsPerson, isPersonal, norm } from './rules.js';
+import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { standingAnswer, standingConsent } from './standing.js';
 import { loadProfile } from './store.js';
-import { SECRET } from './signin.js';
+import { SECRET, findSignIn } from './signin.js';
 import { needsProof } from './facts.js';
+import { documentFor } from './tailor/documents.js';
+import { tagPersonal } from './scan.js';
 import { learnHow, learnNext, learnRoute } from './learn.js';
 
 const re = (s) => new RegExp(s, 'i');
@@ -90,6 +93,8 @@ export async function look(h) {
   h.seen = { token: h.token, list: s.things };
   return show(h, s);
 }
+// Read off the page by its words, which can be wrong. The AI sees the page too, so it can tell.
+const STOPS = { closed: 'the job seems to be closed', already_applied: 'the user seems to have applied already. If so, stop', submitted: 'the application seems to be sent. If so, stop' };
 async function show(h, s) {
   let list = s.things;
   if (h.started) list = list.filter((t) => t.kind !== 'link' && !t.menu);
@@ -98,14 +103,14 @@ async function show(h, s) {
   const v = h.view(s);
   const title = { form: 'This is a form. Use autofill and fill_answers first: they check every box. Use page_action only for what they can\'t do.' }[s.kind];
   return {
-    state: s.kind, job: h.job, on: new URL(s.url).host, page: s.step || s.heading || undefined,
+    state: s.kind, ...(STOPS[s.kind] ? { page_says: STOPS[s.kind] } : {}), job: h.job, on: new URL(s.url).host, page: s.step || s.heading || undefined,
     message: title || (['job', 'unknown'].includes(s.kind) ? 'Click towards the application form with page_action, one step at a time.' : v.message),
     things: list.slice(0, LIMIT).map((t) => {
       const q = answers(t) ? questionOf(h, t, s.fields) : null;
       const priv = q && isPersonal(q);
       return {
         n: t.n, kind: t.kind, name: hide(t.name),
-        ...(q && t.about && t.about !== t.name && !t.question ? { about: hide(t.about) } : {}), ...(t.question ? { question: t.question } : {}),
+        ...(q && t.about && t.about !== t.name && !t.question ? { about: hide(t.about) } : {}), ...(t.question ? { question: t.question } : t.beside ? { beside: t.beside } : {}),
         ...(t.value ? { value: priv ? '[answered]' : hide(t.value.slice(0, 80)) } : {}), ...(t.on && !priv ? { on: true } : {}),
         ...(t.options && !priv ? { options: t.options.slice(0, 40) } : {}), ...(t.required ? { required: true } : {}),
         ...(t.kind === 'link' && new URL(t.link).host !== new URL(s.url).host ? { leads_to: new URL(t.link).host } : {}),
@@ -115,6 +120,51 @@ async function show(h, s) {
     ...(list.length < s.things.length || list.length > LIMIT ? { not_shown: s.things.length - Math.min(list.length, LIMIT) } : {}),
     ...(s.errors.length ? { errors_on_page: s.errors } : {}),
   };
+}
+
+// Some sites have no upload box on the page, only a button that opens the computer's own file window. Only the resume goes in.
+const UPLOADS = /\b(upload|attach|browse|choose|select|add|drop|import)\b|resume|r\u00e9sum\u00e9|\bcv\b|lebenslauf|curr[i\u00ed]culum/i;
+async function upload(h, t, at, text) {
+  if (!/^resume$/i.test(flat(text))) return no('only the resume can go in here. Send the word resume as text if this is where it belongs');
+  if (t.submits || NEVER.test(t.name) || SENDS.test(t.name)) return no('that button does more than add a file');
+  // Two "Upload" buttons next to each other share their first words, so look at the ones just before this one.
+  const above = await at.evaluate((el) => { for (let p = el, i = 0; p && i < 5; p = p.parentElement, i++) for (let k = p.previousElementSibling; k; k = k.previousElementSibling) if (k.innerText?.trim()) return k.innerText.trim().slice(0, 200); return ''; });
+  if (/\bletter\b|transcript|photo|certificate|portfolio/i.test(`${t.name} ${t.question} ${t.beside || ''} ${above || t.about}`)) return no('that is for another file. Ask the user to add it in the Chrome window', true);
+  const doc = documentFor(h, { type: 'file', label: 'Resume', section: '' });
+  if (doc && !doc.value) return no(doc.why);
+  const file = doc?.value || loadProfile()?.resume;
+  if (!file) return no('there is no resume in the profile', true);
+  h.started = true;
+  let how = null;
+  await h.safely(async () => {
+    if (t.kind === 'file') { await at.setInputFiles(file); how = 'box'; } else {
+      const asked = h.page.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
+      await at.click({ timeout: 5000 });
+      const f = await asked;
+      if (f) { await f.setFiles(file); how = 'window'; }
+    }
+    await h.page.waitForTimeout(1500);
+  });
+  if (!how) return { ...no('no file window opened, so nothing was uploaded'), now: await look(h) };
+  const name = path.basename(file); const seen = () => h.page.evaluate((n) => document.body.innerText.toLowerCase().includes(n) || [...document.querySelectorAll('input[type="file"]')].some((i) => i.files?.[0]?.name.toLowerCase() === n), name.toLowerCase());
+  let sure = false;
+  for (let i = 0; i < 20 && !(sure = await seen().catch(() => false)); i++) await h.page.waitForTimeout(400);
+  const id = t.question || t.about || t.name;
+  h.byHand[id] = { id, label: id, section: t.section, type: 'file', value: name, by: doc?.by || 'your profile', sure };
+  if (sure && t.question) delete h.trouble[t.question];
+  h.log?.event('uploaded', name);
+  return { done: true, ...(sure ? {} : { check: 'the page does not show the file name, so the user has to check it' }), now: await look(h) };
+}
+
+// What the page looks like right now, for an AI that can read pictures. Never of a sign-in page.
+export async function photo(h, n) {
+  try {
+    if (await findSignIn(h.page)) return null;
+    if (n) await h.page.locator(`[data-opensubmit-thing="${h.token}-${n}"]`).first().scrollIntoViewIfNeeded({ timeout: 2000 });
+    const mask = [];
+    for (const fr of h.page.frames()) { await fr.evaluate(tagPersonal, { source: `${PERSONAL_SOURCE}|${SECRET.source}`, values: [...h.secret] }); mask.push(fr.locator('[data-opensubmit-private]')); }
+    return (await h.page.screenshot({ type: 'jpeg', quality: 60, scale: 'css', mask, maskColor: '#000000' })).toString('base64');
+  } catch { return null; }
 }
 
 // One step: click something, or put text in a box. Everything is looked at again first, because pages change.
@@ -134,7 +184,7 @@ export async function act(h, { n, text, user_said = false }) {
   const typing = t.kind === 'box' || t.kind === 'list';
   let target = t; let by = user_said ? 'you' : 'your AI'; let value = typing ? flat(text) : t.name;
 
-  if (t.kind === 'file') return no('use autofill for the resume, or ask the user to add the file in the Chrome window');
+  if (t.kind === 'file' || (/^resume$/i.test(flat(text)) && t.kind === 'button' && UPLOADS.test(`${t.name} ${t.about}`))) return upload(h, t, at, text);
   if (typing && !value) return no('send the text to put in this box');
   if (!typing && text !== undefined && text !== '') return no('that is not a box you can type in. Leave text out to click it');
   if (typing && (SECRET.test(t.name) || SECRET.test(t.about))) return no('passwords and codes are for the user, in the Chrome window', true);
@@ -186,7 +236,7 @@ export async function act(h, { n, text, user_said = false }) {
   } else if (re(NEXT).test(t.name) && !picks(t) && !isChip(t)) return onwards(h, s, spot, t);
   else {
     // While answers are going in, nothing may send the form, whatever the page does with this click.
-    const click = () => spot.click({ timeout: 5000 });
+    const click = () => h.clickOn(spot);
     if (h.started || q) await h.safely(async () => { await click(); await h.page.waitForTimeout(400); }); else await click();
     if (q && !t.opens) h.started = true;
     await h.page.waitForTimeout(h.started ? 100 : 700);

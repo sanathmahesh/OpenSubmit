@@ -103,7 +103,7 @@ const SHOW = 'Not used yet. Show the user all of show_user and the PDF at previe
 
 // Called when a job is opened.
 export async function startDocuments(log, job, posting) {
-  keepPosting(log, posting);
+  if (posting) keepPosting(log, posting);
   // Trouble with the folder never stops an application: the profile's resume is still there.
   try { const c = await chooseFor(log, job, postingOf(log).text); if (c) log.event('resume picked', `${c.name}: ${c.why}`); } catch (e) { log.event('could not compare the resumes', e.message.split('\n')[0]); }
 }
