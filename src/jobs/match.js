@@ -4,7 +4,13 @@ const PLAIN = [
   [/\bml\b/g, 'machine learning'], [/\bfront end\b/g, 'frontend'], [/\bback end\b/g, 'backend'], [/\bfull stack\b/g, 'fullstack'], [/\bmanagers\b/g, 'manager'], [/\bmgr\b/g, 'manager'],
   [/\bqa\b/g, 'quality assurance'], [/\bux\b/g, 'user experience'], [/\bui\b/g, 'user interface'], [/\binternship\b/g, 'intern'], [/\banalysts\b/g, 'analyst'],
 ];
-export const fold = (s) => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
+const folded = new Map(); // titles, places and names come back thousands of times while a search runs
+export const fold = (raw) => {
+  const s = String(raw ?? ''); const old = folded.get(s); if (old !== undefined) return old;
+  const out = (/^[\x00-\x7f]*$/.test(s) ? s : s.normalize('NFKD').replace(/\p{M}/gu, '')).toLowerCase().replace(/&/g, ' and ').replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
+  if (s.length < 200) { if (folded.size > 50000) folded.clear(); folded.set(s, out); }
+  return out;
+};
 const title = (s) => PLAIN.reduce((t, [re, to]) => t.replace(re, to), fold(s)).replace(/\b(\p{L}{3,}[^s\W])s\b/gu, '$1'); // nurses, teachers
 const known = new Map(); // the wanted titles are compared with millions of others
 const wantedTitle = (x) => { if (!known.has(x)) known.set(x, title(x)); return known.get(x); };
@@ -55,7 +61,9 @@ const REGIONS = /\b(emea|apac|latam|europe|european union|eu|asia|africa|middle 
 const NICK = [['nyc', 'new york'], ['new york city', 'new york'], ['sf', 'san francisco'], ['la', 'los angeles'], ['bengaluru', 'bangalore']];
 export const code = (s) => COUNTRIES.get(fold(s)) || (/^[A-Z]{2}$/.test(s) ? s : null);
 
-function countriesIn(raw) {
+const places = new Map();
+const countriesIn = (raw) => { let c = places.get(raw); if (!c) { if (places.size > 20000) places.clear(); places.set(raw, c = lookUp(raw)); } return c; };
+function lookUp(raw) {
   const t = fold(raw); const out = new Set();
   for (const [n, c] of COUNTRIES) if (has(t, n)) out.add(c);
   for (const [c, list] of Object.entries(CITIES)) if (list.split('|').some((x) => has(t, x))) out.add(c);
@@ -137,6 +145,7 @@ export function ruleOut(job, s, now = Date.now()) {
   if (s.posted_within_days && job.posted && now - job.posted > s.posted_within_days * 864e5) return 'too old';
   const top = job.salary && (job.salary.max ?? job.salary.min);
   if (s.min_salary && top && (job.salary.currency || '').toUpperCase() === s.currency.toUpperCase() && top < s.min_salary) return 'pay';
+  if (!s.skip_if_says.length) return null;
   const all = fold(`${job.title} ${job.description || ''}`); const said = s.skip_if_says.find((x) => fold(x) && has(all, fold(x)));
   if (said) return `it says "${said}"`;
   return null;

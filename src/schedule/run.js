@@ -124,7 +124,7 @@ export async function run({ scheduled = false, plan = loadConfig().schedule, say
         continue;
       }
       if (n.state !== 'apply') { if (n.state === 'done_for_today') end = "That is your daily limit."; else if (n.state === 'busy') stop = n.message; break; }
-      say(`${n.job.title}, ${n.job.company} (match ${n.job.score})`);
+      say(`${n.job.title}, ${n.job.company}${n.job.score == null ? '' : ` (match ${n.job.score})`}`);
       const x = settle(n.job, await (apply || applyWith[plan.ai] || applyWith.ai)({ ...n.job, answers: n.answers }, plan, say));
       say(`  ${x.state}`);
       stop = x.stop;
