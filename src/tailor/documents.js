@@ -5,6 +5,7 @@ import { loadConfig, loadProfile } from '../store.js';
 import { readResume } from '../resume.js';
 import { applyEdits, allLines, forAi, outline } from './resume.js';
 import { buildLetter } from './letter.js';
+import { guardPosting } from '../vendor/career-ops/posting-guard.mjs';
 import { letterHtml, resumeHtml, writePdf } from './pdf.js';
 
 export const MODES = { off: 'Send your resume as it is', light: 'Move your lines up or leave them out, but keep every word', full: 'Also reword your lines, each one checked against the original' };
@@ -21,8 +22,9 @@ const readPage = () => {
   return { company: firm(ld?.hiringOrganization), text: told.length > 200 ? told : seen };
 };
 const tidy = (s, n) => String(s || '').replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\n' ? c : ' ')).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, n);
+// Hidden text and invisible letters can carry orders for an AI, so they come out first.
 export async function readPosting(page) {
-  try { const r = await page.evaluate(readPage); return { company: tidy(r.company, 100), text: tidy(r.text, 15000) }; } catch { return { company: '', text: '' }; }
+  try { const r = await page.evaluate(readPage); return { company: tidy(r.company, 100), text: tidy(guardPosting(r.text, 'text').clean, 15000) }; } catch { return { company: '', text: '' }; }
 }
 export function keepPosting(log, posting) {
   const file = path.join(log.dir, 'job-post.json');

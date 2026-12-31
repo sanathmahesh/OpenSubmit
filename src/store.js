@@ -11,7 +11,13 @@ import { everyApplication } from './tracker/data.js';
 export const home = () => process.env.OPENSUBMIT_HOME || path.join(os.homedir(), '.opensubmit');
 const file = (n) => path.join(home(), n);
 const readJson = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return d; throw new Error(`Could not read ${file(n)}: ${e.message}`); } };
-const writeJson = (p, v) => { fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 }); fs.writeFileSync(p, JSON.stringify(v, null, 2), { mode: 0o600 }); };
+// Written next to the old file and then swapped in. Half a log would make a sent application look like it never was.
+const writeJson = (p, v) => {
+  fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
+  const tmp = `${p}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(v, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, p);
+};
 
 export const PROFILE_EXAMPLE = {
   first_name: '', last_name: '', email: '', phone: '',
@@ -58,10 +64,12 @@ export const jobKey = (url) => {
   let p = u.pathname.replace(/\/(apply(\/.*)?|application)\/?$/i, '').replace(/\/$/, '');
   // The same Workday job has several links: with or without a language, and under /job/ or /details/.
   if (/\.myworkday(jobs|site)\.com$/i.test(u.host)) p = p.replace(/^\/[a-z]{2}-[a-z]{2}(?=\/)/i, '').replace(/\/(job|details)\/(.*\/)?/i, '/job/');
-  // Greenhouse forms shown inside a company's own page are only told apart by a number in the link.
   const gh = u.host.endsWith('greenhouse.io') && p.match(/^\/([^/]+)\/jobs\/(\d+)/);
   if (gh) return `greenhouse.io/${gh[1]}/jobs/${gh[2]}`; // the old and new Greenhouse addresses are the same job
-  const id = u.searchParams.get('gh_jid') || (/\/embed\/job_app/.test(u.pathname) && u.searchParams.get('token'));
+  // Greenhouse forms shown inside a company's own page are only told apart by a number in the link.
+  const inside = /\/embed\/job_app/.test(u.pathname) && u.searchParams.get('token');
+  if (inside && u.host.endsWith('greenhouse.io') && /^[\w-]+$/.test(u.searchParams.get('for') || '')) return `greenhouse.io/${u.searchParams.get('for')}/jobs/${inside}`;
+  const id = u.searchParams.get('gh_jid') || inside;
   if (id || isJobSite(u.hostname)) return u.host + p + (id ? `?${id}` : '');
   // On any other site the job may only be named in the rest of the link, so keep that, without the "where did you come from" parts.
   const rest = [...u.searchParams].filter(([k]) => !/^(utm_.*|gh_src|source|src|ref|referr?er|fbclid|gclid|lang|locale|token)$/i.test(k)).map(([k, v]) => `${k}=${v}`).sort().join('&');

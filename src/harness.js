@@ -10,7 +10,7 @@ import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { checkLink, isJobSite, neverOpen, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
 import { findSignIn } from './signin.js';
 import { Accounts } from './accounts.js';
-import { isSecret, loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
+import { home, isSecret, loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
 
 // norm() drops signs, but "< 1 year" is not "> 1 year".
 const key = (s) => (norm(s) ? `${norm(s)}|${String(s).replace(/[^<>\u2264\u2265]/g, '')}` : squash(s));
@@ -43,6 +43,14 @@ const sameText = (page, want) => {
 };
 // Some sites show the file name in capitals.
 const sameFile = (page, file) => page.toLowerCase().includes(path.basename(String(file)).toLowerCase());
+// The AI says when a file was the person's choice, and a web page could talk it into saying so. So whatever it says,
+// only documents and pictures go out, and nothing from a hidden folder, where keys and sign-ins live.
+export const notADocument = (file) => {
+  let real; try { real = fs.realpathSync(String(file)); } catch { return null; } // not there, which is said elsewhere
+  const mine = path.relative(path.join(fs.realpathSync(home()), 'applications'), real);
+  if (/\.(pdf|docx?|rtf|txt|odt|md|pages|pptx?|xlsx?|csv|png|jpe?g)$/i.test(real) && ((!mine.startsWith('..') && !path.isAbsolute(mine)) || !real.split(path.sep).some((x) => x.startsWith('.')))) return null;
+  return 'OpenSubmit only uploads documents and pictures, and nothing from a hidden folder. If the user really wants this file, they can add it in the Chrome window';
+};
 // Ways to say "take me to the form". Never "apply with ..." or "easy apply", which can send something straight away.
 export const APPLY = "^(apply|apply (now|here|online|today)|apply (for|to) (this |the )?(job|position|role|opening|vacancy|opportunity)( now| online)?|apply on (the )?(company|employer)('s)?( web)? ?site|start (my |your |an |the )?application|begin application|i.?m interested)$";
 // Ways to say "next page". Anything that also talks about sending is left alone.
@@ -108,6 +116,10 @@ export class Harness {
 
   async browser() {
     if (this.page && !this.page.isClosed()) return this.page;
+    // Only the tab was closed. On a Mac, Chrome also keeps running after its last window is gone, and a second one can't start next to it.
+    if (this.ctx) {
+      try { this.page = await this.ctx.newPage(); return this.page; } catch { await this.ctx.close().catch(() => {}); this.ctx = null; }
+    }
     const opts = { ...launchOptions(), headless: process.env.OPENSUBMIT_HEADLESS === '1', viewport: process.env.OPENSUBMIT_HEADLESS === '1' ? { width: 1280, height: 900 } : null };
     if (process.env.OPENSUBMIT_CHROME) opts.executablePath = process.env.OPENSUBMIT_CHROME; else opts.channel = 'chrome';
     this.ctx = await chromium.launchPersistentContext(lockBrowserFolder(), opts);
@@ -393,6 +405,8 @@ export class Harness {
       // A web page could talk an AI into uploading something private, so any file but the resume needs the person's word.
       // The resume and letter OpenSubmit made for this job count too.
       if (!said && value !== documentFor(this, f)?.value && path.resolve(String(value)) !== path.resolve(String(loadProfile()?.resume || ''))) return { ok: false, why: 'only the resume in the profile can be uploaded without asking. For another file, ask the user, then send it with its id in user_said' };
+      const unfit = String(value) === loadProfile()?.resume ? null : notADocument(value);
+      if (unfit) return { ok: false, why: unfit };
       if (!fs.existsSync(value)) return { ok: false, why: `file not found: ${value}` };
       if (sameFile(f.value, value)) return { ok: true };
       if (f.value) return { ok: false, why: `there is already a file here: ${f.value}` };
@@ -579,7 +593,7 @@ export class Harness {
     const contact = [
       [/^(legal )?first name|^given name/i, p.first_name], [/^(legal )?last name|^family name|^surname/i, p.last_name], [/^(full |legal |full legal )?name$/i, `${p.first_name} ${p.last_name}`.trim()],
       [/^e-?mail/i, p.email], [/^(mobile |cell )?phone( number)?$/i, p.phone], [/^(street )?address( line 1)?$/i, p.address], [/^city/i, p.city],
-      [/^(state|province)\b/i, p.state], [/^country( code| ?\/ ?(region|territory))?$/i, p.country], [/^(zip|postal)/i, p.zip], [/linkedin/i, p.linkedin], [/github/i, p.github], [/^(website|portfolio|personal site)/i, p.website],
+      [/^(state|province)\b(?! (your|the|any|why|how|if|whether|what|which|when|in|reasons?|briefly)\b)/i, p.state], [/^country( code| ?\/ ?(region|territory))?$/i, p.country], [/^(zip|postal)/i, p.zip], [/linkedin/i, p.linkedin], [/github/i, p.github], [/^(website|portfolio|personal site)/i, p.website],
     ];
     const jobMap = [[/title/i, 'title'], [/^(company|employer)/i, 'company'], [/^location/i, 'location'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to'], [/description|^summary$/i, 'description']];
     const eduMap = [[/school|university|institution/i, 'school'], [/^degree/i, 'degree'], [/field of study|major|discipline/i, 'field'], [/gpa|overall result/i, 'gpa'], [/^from|^start/i, 'from'], [/^to\b|^end/i, 'to']];
@@ -605,7 +619,8 @@ export class Harness {
       // The phone box guesses a country by itself, and a wrong guess makes the number wrong.
       else if (f.type === 'list' && /^country code$/i.test(f.label) && p.country && !pickPlace(f.label, p.country, [f.value])) a[f.id] = p.country;
       else if (isLocation(f.label) || (f.type === 'list' && /^city$/i.test(f.label))) set(f, locationOf(p));
-      else if (!/referenc|emergency|manager|supervisor|relative|spouse|dependent/i.test(f.section)) { const m = contact.find(([re]) => re.test(f.label)); if (m) set(f, m[1]); }
+      // Someone else's details, or a question that only mentions one of these words.
+      else if (!/\brefer|emergency|manager|supervisor|recruiter|relative|spouse|dependent|\bhear(d)? (about|of)\b|\b(find|found) (out|us)\b/i.test(`${f.section} ${f.label}`)) { const m = contact.find(([re]) => re.test(f.label)); if (m) set(f, m[1]); }
     }
     const standing = [];
     for (const f of s.fields) {

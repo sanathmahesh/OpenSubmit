@@ -39,8 +39,8 @@ const CAREERS = /career|jobs?\b|job-|vacanc|opening|opportunit|employment|join|w
 const linksOn = (html, base) => {
   const out = [];
   const add = (raw, words) => { try { const u = new URL(raw.replace(/&amp;/g, '&'), base); if (/^https?:$/.test(u.protocol)) { u.hash = /^#\//.test(u.hash) ? u.hash : ''; out.push({ url: u.href, words }); } } catch { /* not a link */ } };
-  for (const [, u, words] of html.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]{0,300}?)<\/a>/gi)) add(u, words.replace(/<[^>]+>/g, ' '));
-  for (const [, u] of html.matchAll(/<(?:iframe|script|form)\b[^>]*?(?:src|action)\s*=\s*["']([^"']+)["']/gi)) add(u, '');
+  for (const [, u, words] of html.matchAll(/<a\b[^<>]*?href\s*=\s*["']([^"'<>]+)["'][^<>]*>([\s\S]{0,300}?)<\/a>/gi)) add(u, words.replace(/<[^<>]+>/g, ' '));
+  for (const [, u] of html.matchAll(/<(?:iframe|script|form)\b[^<>]*?(?:src|action)\s*=\s*["']([^"'<>]+)["']/gi)) add(u, '');
   for (const [u] of html.replace(/\\\//g, '/').matchAll(/https:\/\/[^\s"'<>\\)]+/g)) add(u, '');
   return out;
 };

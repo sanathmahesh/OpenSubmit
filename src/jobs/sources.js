@@ -83,7 +83,20 @@ export function jobsWithoutLinks(text) {
   return out;
 }
 
-const plain = (html) => String(html || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|li|div|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+// Takes whole parts out of a page in one go. A pattern that searches for every closing tag can take hours on a page made to trip it.
+export function cut(html, names) {
+  const tags = [...html.matchAll(new RegExp(`<(/?)(${names})\\b`, 'gi'))]; const last = {};
+  for (const t of tags) if (t[1]) last[t[2].toLowerCase()] = t.index;
+  let out = ''; let at = 0; let open = null;
+  for (const t of tags) {
+    const name = t[2].toLowerCase();
+    if (!open && !t[1] && last[name] > t.index) { out += `${html.slice(at, t.index)} `; open = name; } else if (open === name && t[1]) { const end = html.indexOf('>', t.index); at = end < 0 ? html.length : end + 1; open = null; }
+  }
+  return out + html.slice(at);
+}
+const noComments = (html) => { let out = ''; let at = 0; for (;;) { const a = html.indexOf('<!--', at); const b = a < 0 ? -1 : html.indexOf('-->', a); if (b < 0) return out + html.slice(at); out += `${html.slice(at, a)} `; at = b + 3; } };
+const jobData = (html) => html.split(/<script\b/i).slice(1).map((s) => { const a = s.indexOf('>'); return /application\/ld\+json/i.test(s.slice(0, Math.max(a, 0))) ? s.slice(a + 1).split(/<\/script>/i)[0] : ''; }).filter(Boolean);
+const plain = (html) => cut(String(html || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&'), 'script|style').replace(/<br\s*\/?>|<\/(p|li|div|h\d)>/gi, '\n').replace(/<[^<>]+>/g, ' ').replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
 export { neverOpen };
 // Hidden text and invisible letters can carry orders for an AI. They come out before any AI reads a description.
 export const clean = (text) => (text ? guardPosting(String(text), 'text').clean.trim().slice(0, 8000) : text);
@@ -107,7 +120,7 @@ export async function readPosting(url, open = openPage) {
   let got; try { got = await open(url); } catch (e) { if (shortLink(url) && e.at && !shortLink(e.at)) return { url: e.at }; throw e; } // where it goes is worth knowing even if that page can't be read
   const { url: at, html } = got;
   const moved = shortLink(url) && !shortLink(at) ? { url: at } : {};
-  for (const [, block] of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+  for (const block of jobData(html)) {
     let j; try { j = JSON.parse(block); } catch { continue; }
     const p = [j, ...(Array.isArray(j) ? j : []), ...(j?.['@graph'] || [])].find((x) => x && [].concat(x['@type']).includes('JobPosting'));
     if (!p) continue;
@@ -126,7 +139,7 @@ export async function readPosting(url, open = openPage) {
 }
 // The words of a page without its menus: everything from a few lines above the first real sentence. Nothing if there is none.
 export function bodyOf(html) {
-  const lines = plain(html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(nav|header|footer|noscript|select|svg|head)\b[\s\S]*?<\/\1>/gi, ' ')).split('\n').filter((l) => !/\bcookies?\b/i.test(l));
+  const lines = plain(cut(noComments(html), 'nav|header|footer|noscript|select|svg|head')).split('\n').filter((l) => !/\bcookies?\b/i.test(l));
   const at = lines.findIndex((l) => l.length > 90); const text = at < 0 ? '' : lines.slice(Math.max(0, at - 12)).join('\n');
   return text.length > 400 ? text : '';
 }
