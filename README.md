@@ -131,4 +131,8 @@ The most useful thing you can do is [report a form it can't handle](https://gith
 
 The job readers, the employer list and much of the job advice come from [career-ops](https://github.com/career-ops-hq/career-ops). [All credits](docs/finding-jobs.md#credits).
 
-[MIT license](LICENSE)
+## License
+
+OpenSubmit is source available, not open source. You can use, read, change and share it for free, including at work. You can't make it available to others in a commercial product or service that competes with it. Each version becomes plain MIT two years after it comes out.
+
+The terms are in [LICENSE](LICENSE) (Functional Source License, FSL-1.1-MIT), and [docs/license.md](docs/license.md) explains them.

@@ -75,7 +75,7 @@ fs.writeFileSync(path.join(to, 'README.md'), `# From career-ops
 
 Copied from https://github.com/career-ops-hq/career-ops at commit \`${commit}\` by \`scripts/update-career-ops.mjs\`. Don't edit by hand.
 
-- The code is under the MIT license in \`LICENSE\`.
+- The code is under the MIT license in \`LICENSE\`, not the license of the rest of OpenSubmit.
 - \`boards.tsv.gz\` is the Employer registry by the career-ops contributors, CC BY 4.0, https://github.com/career-ops-hq/career-ops. See \`BOARDS-LICENSE\` and \`BOARDS-THIRD-PARTY-NOTICES.md\`.
 
 \`posting-guard.mjs\` is career-ops' port of \`posting_guard.py\` from https://github.com/MadsLorentzen/ai-job-search, also MIT. The search steps in \`src/jobs/task.js\` are adapted from career-ops' \`modes/titles.md\`, \`modes/scan.md\` and \`modes/_shared.md\`.
