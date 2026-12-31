@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { home } from '../store.js';
+import { home, patient } from '../store.js';
 
 export const at = (name) => path.join(home(), 'jobs', name);
 export const read = (name, fallback) => {
@@ -13,7 +13,7 @@ export const write = (name, value) => {
   fs.mkdirSync(path.dirname(at(name)), { recursive: true, mode: 0o700 });
   const tmp = `${at(name)}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
-  fs.renameSync(tmp, at(name));
+  patient(() => fs.renameSync(tmp, at(name)));
 };
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -23,8 +23,8 @@ export const lock = (name) => {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   for (let i = 0; i < 2; i++) {
     try {
-      fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 });
-      return () => fs.rmSync(file, { force: true });
+      patient(() => fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 }));
+      return () => patient(() => fs.rmSync(file, { force: true }));
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       let pid = 0; let made; try { made = fs.statSync(file).mtimeMs; pid = Number(fs.readFileSync(file, 'utf8')); } catch { continue; /* it was just let go */ }
@@ -32,7 +32,7 @@ export const lock = (name) => {
       const old = made < Date.now() - os.uptime() * 1000 - 60000;
       // For a moment after it is made, a lock has no number in it yet.
       if (!old && (pid ? alive(pid) : Date.now() - made < 5000)) return null;
-      fs.rmSync(file, { force: true });
+      patient(() => fs.rmSync(file, { force: true }));
     }
   }
   return null;

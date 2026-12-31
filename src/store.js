@@ -11,12 +11,19 @@ import { everyApplication } from './tracker/data.js';
 export const home = () => process.env.OPENSUBMIT_HOME || path.join(os.homedir(), '.opensubmit');
 const file = (n) => path.join(home(), n);
 const readJson = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return d; throw new Error(`Could not read ${file(n)}: ${e.message}`); } };
+// Windows refuses for a moment to touch a file another program is reading or has just deleted, so try again for up to a second.
+export const patient = (fn, windows = process.platform === 'win32') => {
+  for (let i = 0; ; i++) {
+    try { return fn(); } catch (e) { if (!windows || i >= 50 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e; }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+};
 // Written next to the old file and then swapped in. Half a log would make a sent application look like it never was.
 const writeJson = (p, v) => {
   fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
   const tmp = `${p}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, p);
+  patient(() => fs.renameSync(tmp, p));
 };
 
 export const PROFILE_EXAMPLE = {

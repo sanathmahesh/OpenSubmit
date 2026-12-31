@@ -67,6 +67,14 @@ test('programs writing at the same time lose nothing', async () => {
   assert.equal(files.read('n.json').n, 240);
 });
 
+test('a file Windows holds for a moment is tried again, and a real error still shows', () => {
+  const fails = (times, code) => { let n = 0; return () => { if (n++ < times) throw Object.assign(new Error(code), { code }); return n; }; };
+  assert.equal(store.patient(fails(3, 'EPERM'), true), 4);
+  assert.throws(() => store.patient(fails(1, 'EEXIST'), true), /EEXIST/);
+  assert.throws(() => store.patient(fails(1, 'EPERM'), false), /EPERM/);
+  assert.throws(() => store.patient(fails(999, 'EPERM'), true), /EPERM/);
+});
+
 test('a lock left from before a restart does not block for ever, and a new one does hold', () => {
   const f = files.at('run.lock');
   fs.writeFileSync(f, String(process.ppid)); assert.equal(files.lock('run'), null); // a program that is running
