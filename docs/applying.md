@@ -14,11 +14,13 @@ Press Enter to skip any of them. You can change every answer later.
 - **Emailed codes.** It can read them from a separate Gmail you use for applications, read them from your normal Gmail, or leave them to you. `opensubmit mail connect` and `opensubmit mail off` change this.
 - **Pressing Submit.** Off unless you type `yes`. Change it with `opensubmit auto-submit on` or `off`.
 
-You still step in for a CAPTCHA, a code sent to your phone, or a sign-up page that asks something new.
+You still step in for a CAPTCHA, a code sent to your phone, or a sign-up page that asks something new. If the CAPTCHA is part of the form, everything else is filled in first and it is left for the end.
 
 ## Sites it doesn't know
 
 OpenSubmit has special support for Workday, Greenhouse, Lever, Ashby and Workable. Support for SmartRecruiters and iCIMS is new, and no real form has been filled on either yet. On any other site, your own AI finds its way: it gets a numbered list of what's on the page and picks what to click, one step at a time, until it reaches the form. If that leads to a site OpenSubmit knows, the usual way takes over.
+
+The same goes for the sites it knows. When a list won't open, a question is missed or a site has changed its page, your AI looks at the page and does that part itself. It can also ask for a picture of the page, with your personal answers blacked out, and it never gets one of a sign-in page.
 
 The limits stay the same there, because code checks every step. The AI can't press anything that may send the application, type a password, answer a visa, salary or personal question for you, or follow a link out of a form you've started. If it isn't clear what a button does, it's left to you. So expect to help a little more often on these sites.
 

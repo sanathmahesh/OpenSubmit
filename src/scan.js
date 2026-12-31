@@ -202,7 +202,7 @@ export function scanPage(arg = {}) {
     return '';
   };
   const isRequired = (el, raw) =>
-    el.required || Boolean(el.dataset.osRequired) || Boolean(near(el, '[data-os-group]')?.dataset.osRequired) || el.getAttribute('aria-required') === 'true' || /[*✱]\s*$/.test((raw || '').trim()) ||
+    el.required || Boolean(el.dataset.osRequired) || Boolean(near(el, '[data-os-group]')?.dataset.osRequired) || el.getAttribute('aria-required') === 'true' || /^[*✱]\s+\S|[*✱]\s*$|[([]required[)\]]$/i.test((raw || '').trim()) ||
     /\brequired\b/i.test(el.getAttribute('aria-label') || '') || ringRequired(el.closest('[role="radiogroup"]'));
   const ringRequired = (g) => Boolean(g) && (g.getAttribute('aria-required') === 'true' || (g.getAttribute('aria-labelledby') || '').split(/\s+/).some((i) => /[*\u2731]\s*$/.test(document.getElementById(i)?.innerText.trim() || '')));
 
@@ -213,7 +213,8 @@ export function scanPage(arg = {}) {
   const forRobots = (t) => /\b(ro)?bots? only\b/i.test(t) || (/\bleave (this|it)( \w+)? (blank|empty)\b|\bdo(n.t| not) fill( (this|it))?( (in|out))?( (field|box))?\W*$/i.test(t) &&
     !/\b(if|unless|when|until)\b/i.test(t.replace(/if you(.re| are) (a )?human/i, '')));
   const add = (el, type, rawLabel, extra = {}) => {
-    const label = clean(rawLabel);
+    // "* First name" and "First name (required)" are both just "First name".
+    const label = clean(rawLabel).replace(/^[*✱]\s+(?=\S)/, '').replace(/(?<=\S)\s*[([]required[)\]]$/i, '');
     if (!label || forRobots(clean(rawLabel, Infinity))) return null;
     const section = sectionOf(el);
     let id = section && section !== label ? `${section} / ${label}` : label;
@@ -304,12 +305,17 @@ export function scanPage(arg = {}) {
         if (doneGroups.has(key)) continue;
         doneGroups.add(key);
         const inView = peers.filter(canSee);
-        const opts = cleanAll(inView.map(tickLabel));
         const outer = g ? groupLabel(g) || (g.parentElement && formField(g.parentElement) && groupLabel(formField(g.parentElement))) : '';
+        // Some sites repeat the whole question in each choice, for screen readers.
+        const ask = clean(outer, Infinity); const texts = inView.map((p) => clean(tickLabel(p), Infinity));
+        const opts = cleanAll(ask.length > 5 && texts.every((t) => t.startsWith(ask) && t.length > ask.length) ? texts.map((t) => t.slice(ask.length)) : inView.map(tickLabel));
         const f = add(inView[0], type === 'radio' ? 'choice' : 'choices', outer || before(g && !g.matches('fieldset') ? g : inView[0]) || opts.join(' / '), { options: opts, peers: inView });
         if (f) f.value = opts.filter((_, i) => ticked(inView[i])).join('; ');
       } else {
-        const f = add(el, 'checkbox', tickLabel(el));
+        // "Acknowledge" means little without the question over it, so a box alone in its group carries both.
+        const over = g?.matches('fieldset, [data-os-group]') ? groupLabel(g) : ''; const own = tickLabel(el);
+        const both = clean(over) && clean(own) && !clean(over, Infinity).includes(clean(own, Infinity)) && !clean(own, Infinity).includes(clean(over, Infinity));
+        const f = add(el, 'checkbox', both ? `${clean(over, Infinity)}: ${own}${/[*✱]\s*$/.test(over.trim()) ? ' *' : ''}` : own);
         if (f) {
           f.value = ticked(el) ? 'yes' : '';
           if (drawn(el) && before(el)) f.about = clean(before(el));
@@ -342,7 +348,9 @@ export function scanPage(arg = {}) {
       continue;
     }
     const shape = (el.placeholder || '').trim().toUpperCase(); // a box that says MM/YYYY wants exactly that
-    const f = add(el, el.tagName === 'TEXTAREA' ? 'long_text' : 'text', labelOf(el), /^(MM|DD|YYYY)([/-](MM|DD|YYYY))+$/.test(shape) ? { format: shape } : {});
+    // A calendar that opens under the box also takes a typed date.
+    const calendar = el.tagName === 'INPUT' && Boolean(el.closest('.react-datepicker__input-container')) && /^((pick|select|choose)( a)? date\W*)?$/i.test(el.placeholder || '');
+    const f = add(el, el.tagName === 'TEXTAREA' ? 'long_text' : 'text', labelOf(el), /^(MM|DD|YYYY)([/-](MM|DD|YYYY))+$/.test(shape) ? { format: shape } : calendar ? { format: 'MM/DD/YYYY', calendar } : {});
     if (f) f.value = el.value;
   }
 
@@ -360,12 +368,16 @@ export function scanPage(arg = {}) {
   // Turnstile leaves its answer in a hidden box, and its frame can be out of reach. Once answered it is not a CAPTCHA any more.
   const cf = deep('input[name="cf-turnstile-response"]');
   const captcha = cf.some((i) => !i.value && shown(i.parentElement)) || deep('iframe').some((f) => /recaptcha|hcaptcha|turnstile|captcha/i.test(f.src || f.title) && !(/turnstile/i.test(f.src) && cf.length && cf.every((i) => i.value)) && !/size=invisible/i.test(f.src) && !f.closest('.grecaptcha-badge') && getComputedStyle(f).visibility !== 'hidden' && box(f).height > 40 && box(f).width > 40);
+  // A real form that is still open wins over a stray sentence. "Have you previously applied to Acme?" is a question, not news.
+  const isForm = !jobPage && fields.length > 3 && fields.some((f) => f.required || /^(file|long_text)$/.test(f.type));
+  const solved = deep('[name="g-recaptcha-response"], [name="h-captcha-response"]').some((i) => i.value);
   let kind = 'unknown';
   if (document.documentElement.dataset.osClosed) kind = 'closed';
-  else if (/page you are looking for doesn.t exist|no longer accepting|job is no longer|position has been filled/i.test(body)) kind = 'closed';
-  else if (/you(.ve| have)? (already|previously) applied|already (applied|submitted an application) (to|for) this/i.test(body)) kind = 'already_applied';
+  else if (!isForm && /page you are looking for doesn.t exist|no longer accepting|job is no longer|position has been filled/i.test(body)) kind = 'closed';
+  else if (!fields.length && /^(404\b.{0,40}|(job|page|position) not found|(the )?(job|page|position) (you requested )?(was|could) not (be )?found)[.!]?$/im.test(body)) kind = 'closed';
+  else if (/(?<!\b(have|if|whether|unless|had|when|did) )\byou(.ve| have)? (already|previously) applied\b(?![^.!\n]*\?)|(?<!\b(have|if|whether|unless|had|when|did) you (have )?)already (applied|submitted an application) (to|for) this(?![^.!\n]*\?)/i.test(body)) kind = 'already_applied';
   else if (/application (was |has been )?(submitted|received)|thank(s| you) for (applying|your application)/i.test(body) && !fields.length) kind = 'submitted';
-  else if (captcha) kind = 'captcha';
+  else if (captcha && !solved && !isForm) kind = 'captcha'; // on a form it is left for last, and Submit waits for it
   else if (deep('input[type="password"]').some(shown) || code || document.documentElement.dataset.osLogin) kind = 'login';
   else if (!fields.length && has(/^(sign in|log in|continue|sign up) with (email|google|apple|linkedin)/i) || /verify your (account|email)|verification email/i.test(body) && !fields.length) kind = 'login';
   else if (/^review$/i.test(step)) kind = 'review';
@@ -380,7 +392,7 @@ export function scanPage(arg = {}) {
     for (const r of roots) for (const e of r.querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot);
     const hosts = (el) => { const h = []; for (let r = el.getRootNode(); r.host; r = r.host.getRootNode()) h.push(r.host); return h; };
     const REAL = 'a[href], button, input, textarea, select, summary, [role="button"], [role="link"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="combobox"], [role="gridcell"], [role="treeitem"], [contenteditable="true"], [aria-haspopup]';
-    const typeable = (el) => el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|file|submit|button|image|range|color|reset)$/.test(el.type));
+    const typeable = (el) => el.isContentEditable || (el.tagName === 'TEXTAREA' && !el.readOnly) || (el.tagName === 'INPUT' && !el.readOnly && !/^(checkbox|radio|file|submit|button|image|range|color|reset)$/.test(el.type));
     const els = roots.flatMap((r) => [...r.querySelectorAll('*')]).filter((el) => {
       if (el.closest('svg') || el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
       if (el.matches(REAL)) return !/^(hidden|password)$/.test(el.type) && !twin(el);
@@ -402,17 +414,22 @@ export function scanPage(arg = {}) {
       const name = nameOf(el);
       if (!name || forRobots(name)) continue;
       const role = el.getAttribute('role') || ''; const form = el.closest('form');
-      const field = fields.find((f) => f.el === el || f.peers?.includes(el));
+      let field = fields.find((f) => f.el === el || f.peers?.includes(el));
+      // Small buttons next to a box, such as "Toggle flyout" or "Attach", say nothing about which box they belong to.
+      let near1 = null;
+      if (!field && !/^(INPUT|TEXTAREA|SELECT|A)$/.test(el.tagName)) for (let p = el.parentElement, i = 0; p && i < 5 && !near1; p = p.parentElement, i++) { const inside = fields.filter((f) => p.contains(f.el) || f.peers?.some((x) => p.contains(x))); if (inside.length > 1) break; [near1] = inside; }
+      const arrow = near1 && /^(search|dropdown|list)$/.test(near1.type) && /^(toggle|open|show|expand|flyout|arrow|menu|options|dropdown|drop down|list|select|choose|[\u25bc\u25be\u2304])/i.test(name);
+      if (arrow) field = near1;
       const like = (k) => k.tagName === el.tagName && (k.getAttribute('role') || '') === role;
       const group = [el.parentElement, el.parentElement?.parentElement].find((p) => p && els.filter((k) => p.contains(k) && like(k)).length > 1);
       const peers = group ? els.filter((k) => group.contains(k) && like(k)) : [];
       let link = '';
       if (el.tagName === 'A') { try { const u = new URL(el.href); if (/^http/.test(u.protocol) && u.href.split('#')[0] !== location.href.split('#')[0]) link = u.href; else if (!/^(http|javascript)/.test(u.protocol)) link = u.href; } catch { /* no address */ } }
       const t = {
-        el, name, link, question: field?.id || '',
+        el, name, link, question: field?.id || '', ...(near1 && !arrow ? { beside: near1.id } : {}),
         kind: el.tagName === 'SELECT' ? 'list' : typeable(el) ? 'box' : el.type === 'file' ? 'file' : link ? 'link' : /radio|checkbox|switch/.test(`${el.type} ${role}`) ? 'tick' : inPopup(el) || role === 'option' ? 'choice' : 'button',
         // A search box marked as a combobox is a box to type in; a button that says so opens a list.
-        opens: !typeable(el) && (el.hasAttribute('aria-haspopup') || role === 'combobox' || el.hasAttribute('aria-expanded') || el.tagName === 'SUMMARY' || role === 'tab'),
+        opens: !typeable(el) && (el.hasAttribute('aria-haspopup') || role === 'combobox' || el.hasAttribute('aria-expanded') || el.tagName === 'SUMMARY' || role === 'tab' || Boolean(arrow) || (el.tagName === 'INPUT' && el.readOnly)),
         plain: !el.matches(REAL), popup: inPopup(el),
         submits: /^(submit|image)$/.test(el.type) && Boolean(form) && /^(BUTTON|INPUT)$/.test(el.tagName),
         boxes: form ? [...form.querySelectorAll(BOXES)].filter((k) => k !== el && !/^(submit|button|image)$/.test(k.type) && shown(k)).length : 0,
@@ -462,7 +479,7 @@ export function scanPage(arg = {}) {
   }
   return {
     ...(arg.things ? { things: listThings() } : {}),
-    loading, url: location.href, title: clean(document.title, 200), step, kind,
+    loading, captcha: captcha && !solved, url: location.href, title: clean(document.title, 200), step, kind,
     heading: ['[data-automation-id="jobTitleHeading"], [data-automation-id="jobPostingHeader"]', 'h1, h2'].flatMap((q) => deep(q)).map((h) => clean(seenText(h), 200)).find(Boolean) || '',
     fields: fields.map(({ el, peers, parts, names, ...f }) => f),
     buttons: buttons.map(({ text, section }) => ({ text, section })),
