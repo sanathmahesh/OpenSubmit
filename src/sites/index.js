@@ -1,5 +1,6 @@
 // One file per job site. This file holds what they share: the notes, lists, Yes/No buttons and uploads.
 import { norm } from '../rules.js';
+import { loadProfile } from '../store.js';
 import * as greenhouse from './greenhouse.js';
 import * as lever from './lever.js';
 import * as ashby from './ashby.js';
@@ -109,6 +110,14 @@ export function datePart(label, v) {
 // Pick from a list that opens when clicked and filters as you type.
 // Never presses Enter: on these sites Enter takes whatever is highlighted, or sends the form.
 export async function fillList(h, f, value, pick) {
+  const r = await fillListOnce(h, f, value, pick);
+  // Some location boxes only know countries, so a city finds nothing there.
+  const home = loadProfile()?.country;
+  if (r.ok || r.options?.length || Array.isArray(value) || !home || !isPlace(f.label) || norm(value) !== norm(locationOf(loadProfile()))) return r;
+  const byCountry = await fillListOnce(h, { ...f, label: 'Country' }, home, pick);
+  return byCountry.ok ? byCountry : r;
+}
+async function fillListOnce(h, f, value, pick) {
   const all = Array.isArray(value) ? value : [value];
   const got = [];
   for (const want of all.map(String)) {
@@ -139,7 +148,7 @@ export async function fillList(h, f, value, pick) {
     }
     if (!o) {
       if (typing) await input.fill('').catch(() => {}); await h.closeLists();
-      return { ok: false, why: options.length ? 'not one of the options' : 'the list had nothing for this', options: options.slice(0, 20) };
+      return { ok: false, why: options.length ? 'not one of the options' : 'the list had nothing for this. If it asks for a place, it may only take a country', options: options.slice(0, 20) };
     }
     // The list may redraw between reading and clicking, so find the same choice again rather than wait.
     let clicked = false;

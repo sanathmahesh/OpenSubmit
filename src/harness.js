@@ -452,7 +452,7 @@ export class Harness {
       if (this.mustAsk(f, options) || !own(options)) { await this.closeLists(); return { ask: true }; }
       const o = pick(value, options);
       if (!o) { await this.closeLists(); return { ok: false, why: 'not one of the options', ...closest(value, options) }; }
-      await this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first().click();
+      await this.clickOn(this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first());
       picked = o;
     } else if (f.type === 'search') return this.fillSearch(f, value, at, own, () => value);
     return { ok: true, picked };
@@ -532,7 +532,7 @@ export class Harness {
         if ((await now()).length > had) await undo(had);
         return { ok: false, why: 'not on this site\'s list', ...closest(steps[i], options), ...(steps.length === 1 && options.length <= 15 ? { tip: 'If these are groups and the right choice is inside one, write it as "Group > Choice". If nothing fits, leave it blank.' } : {}) };
       }
-      await this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first().click();
+      await this.clickOn(this.page.locator(`[data-opensubmit-option="${options.indexOf(o)}"]`).first());
       await this.page.waitForTimeout(400);
     }
     return { ok: true, picked: o };

@@ -87,6 +87,12 @@ test('a location box that only takes a suggestion is filled the first time', asy
   assert.deepEqual(r.problems, []); assert.equal(await h.page.inputValue('#l'), 'Pittsburgh, PA, USA');
 });
 
+test('a location list that only knows countries gets the country', async () => {
+  await open(`${basics}<div><label for=l>Location *</label><div class=select__control><input id=l role=combobox class=select__input required></div><div id=s></div></div></form>`,
+    "l.oninput=()=>{s.innerHTML='';if(/^united/i.test(l.value)){const o=document.createElement('div');o.className='select__option';o.textContent='United States';o.onclick=()=>{const v=document.createElement('span');v.className='select__single-value';v.textContent='United States';l.before(v);l.value='';s.innerHTML=''};s.append(o)}}");
+  const r = await h.autofill(); assert.deepEqual(r.problems, []); assert.ok(r.filled.includes('Location'));
+});
+
 test('the resume goes in through a file window, and nothing else does', async () => {
   await open(`<h1>Engineer</h1><p><label for=a>First name *</label><input id=a></p><p>Resume *</p><button type=button id=u>Upload</button><p>Cover letter</p><button type=button id=w>Browse</button><span id=o></span>`,
     "u.onclick=w.onclick=()=>{const i=document.createElement('input');i.type='file';i.onchange=()=>o.textContent=i.files[0].name;i.click()}");
