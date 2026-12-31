@@ -339,3 +339,68 @@ test('stretching lowers the bar and reaches one level up, but not past what the 
   saveSearch({ stretch: 'far' }); assert.deepEqual(goes(), ['Co 1', 'Co 2', 'Co 4']);
   saveSearch({ match_threshold: 50 }); assert.equal(cutoff(loadSearch()), 40);
 });
+
+const { addLinks, addPasted, hint } = await import('../src/jobs/links.js');
+const { guesser, isSearching } = await import('../src/jobs/find.js');
+const { find } = await import('../src/jobs/tools.js');
+
+test('the likeliest employers go first: named after the town, then like those that already had this work', () => {
+  const g = guesser(['Pittsburgh, PA']); const b = (name) => board(`https://x.test/${name}`, 'greenhouse', name);
+  for (let i = 0; i < 12; i++) { g.learn(b(`Hill Health ${i}`), i % 2); g.learn(b(`Rocket Labs ${i}`), 0); }
+  const order = ['Blue Labs', 'Unknown Co', 'Mercy Health', 'Children of Pittsburgh'].map(b).sort((x, y) => g.guess(y) - g.guess(x)).map((x) => x.name);
+  assert.equal(order[0], 'Children of Pittsburgh'); assert.equal(order[1], 'Mercy Health');
+});
+
+test('good jobs are read and ready long before the search ends, and jobs that can\'t fit are kept without their text', async () => {
+  saveSearch(want); let release; const slow = new Promise((yes) => { release = yes; }); let opened = 0;
+  const jobs = Array.from({ length: 12 }, (_, i) => job({ board: 'a', company: `Co ${i}`, url: `https://job-boards.greenhouse.io/c${i}/jobs/${100 + i}`, description: undefined }));
+  jobs.push(job({ board: 'a', location: 'Berlin, DE', url: 'https://job-boards.greenhouse.io/de/jobs/99' }));
+  const s = startSearch({ all: [board('a'), board('b', 'lever')], reader: async (b) => { if (b.url === 'b') await slow; return { jobs: b.url === 'a' ? jobs : [] }; }, opener: async () => { opened++; return { description: 'Software Engineer. You know Python and SQL.' }; } });
+  await s.first;
+  assert.ok(isSearching()); assert.ok(opened >= 10);
+  assert.ok(ranked().filter((j) => j.description).length >= 10);
+  const saved = JSON.parse(fs.readFileSync(path.join(process.env.OPENSUBMIT_HOME, 'jobs/jobs.json'), 'utf8'));
+  const berlin = Object.values(saved).find((j) => j.location === 'Berlin, DE'); assert.ok(berlin); assert.equal(berlin.description, undefined);
+  const r = await find({ wait_seconds: 0.05 }); // joins the one that is running
+  assert.equal(r.state, 'still_searching'); assert.equal(r.good_so_far.length, 10); assert.equal(r.left, r.left | 0);
+  release(); await s.done; assert.ok(!isSearching());
+});
+
+test('a pasted batch is queued in order, ahead of the search and without one, and a skipped job can come back', async () => {
+  const text = 'please apply:\n1. https://careers.acme.test/job/7\n2) https://job-boards.greenhouse.io/b/jobs/2, https://careers.acme.test/job/7\nhttp://192.168.1.4/x\n';
+  const opener = async (u) => (u.includes('acme') ? { title: 'Night Baker', company: 'Acme', description: 'Bake.' } : { title: 'Pilot', company: 'B', closed: false });
+  const r = await addPasted(text, { opener });
+  assert.equal(r.queued, 2); assert.equal(r.refused.length, 1); assert.deepEqual(r.jobs.map((j) => j.title), ['Night Baker', 'Pilot']);
+  const a = await nextJob({ opener }); assert.equal(a.job.title, 'Night Baker'); assert.ok(a.job.user_picked_it);
+  finishJob({ id: a.job.id, result: 'skipped' });
+  saveSearch(want); await run([board('ok')], async () => ({ jobs: [job({ board: 'ok' })] }));
+  assert.equal((await nextJob({ opener })).job.title, 'Pilot');
+  assert.equal((await addPasted('https://careers.acme.test/job/7', { opener })).queued, 1);
+  assert.equal((await addPasted('https://job-boards.greenhouse.io/b/jobs/2', { opener })).already_started_or_sent[0].state, 'taken');
+});
+
+test('slow pages do not lose links: all of them are queued before any page is read', async () => {
+  const text = Array.from({ length: 200 }, (_, i) => `https://careers.acme.test/job/${i}`).join('\n');
+  const r = await addPasted(text, { opener: () => new Promise(() => {}), wait: 50 });
+  assert.equal(r.queued, 200);
+});
+
+test('a LinkedIn link leads to the employer\'s own posting, or to a question, and is never opened', async () => {
+  assert.deepEqual(hint('https://www.linkedin.com/jobs/view/software-engineer-at-acme-4012345678'), { title: 'software engineer', company: 'acme' });
+  assert.deepEqual(hint('https://www.linkedin.com/jobs/view/4012345678', 'Check out this job at Acme: https://www.linkedin.com/jobs/view/4012345678'), { company: 'Acme' });
+  assert.ok(neverOpen('https://lnkd.in/abc'));
+  const opened = []; const at = [job({ board: 'acme' })];
+  const o = { opener: async (u) => { opened.push(u); return {}; }, look: (c) => (/^(acme|big)$/i.test(c) ? [board(c.toLowerCase())] : []), reader: async (b) => ({ jobs: b.url === 'acme' ? at : [job({ url: 'https://jobs.lever.co/big/1', company: 'Big' }), job({ url: 'https://jobs.lever.co/big/2', company: 'Big', location: 'Pittsburgh, PA' })] }) };
+  const r = await addPasted('https://www.linkedin.com/jobs/view/software-engineer-at-acme-4012345678\nlinkedin.com/jobs/view/4099999999', o);
+  assert.equal(r.queued, 1); assert.match(r.jobs[0].url, /greenhouse/); assert.deepEqual(r.ask_the_user, [{ url: 'https://linkedin.com/jobs/view/4099999999' }]);
+  const two = await addLinks([{ url: 'https://linkedin.com/jobs/view/4099999999', title: 'Software Engineer', company: 'Big' }, { url: 'https://www.indeed.com/viewjob?jk=1', title: 'Cook', company: 'Diner' }], o);
+  assert.equal(two.queued, 0); assert.equal(two.which_one[0].openings.length, 2); assert.equal(two.find_on_the_web[0].company, 'Diner');
+  assert.ok(!opened.some((u) => neverOpen(u)));
+});
+
+test('with nobody there, an AI can\'t mark a link as the person\'s own', async () => {
+  saveSearch(want); let add; addJobTools((name, _d, _s, f) => { if (name === 'add_jobs') add = f; }, null, { alone: true });
+  await add({ jobs: [{ title: 'Cook', company: 'X', url: 'http://10.0.0.1/a' }], from_user: true });
+  await add({ text: 'https://www.linkedin.com/jobs/view/4012345678' });
+  assert.ok(!Object.values(JSON.parse(fs.readFileSync(path.join(process.env.OPENSUBMIT_HOME, 'jobs/jobs.json'), 'utf8'))).some((j) => j.asked));
+});

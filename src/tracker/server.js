@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { decide, toCheck } from '../answers.js';
+import { sentences } from '../results.js';
 import { addApplication, details, fileOf, list, questions, runs, setStatus, STATUSES } from './data.js';
 
 const asset = (n) => fs.readFileSync(new URL(n, import.meta.url));
@@ -44,15 +46,21 @@ export async function startTracker() {
     const q = u.searchParams; const at = `${req.method} ${u.pathname}`;
     if (at === 'GET /api/list') {
       const f = await facts();
-      return send(200, { applications: list(), questions: questions().map((x) => ({ ...x, keep_for: (x.once && f?.keepable?.(x.question)?.country) || '' })), runs: runs(), statuses: STATUSES, can_answer: !!f?.answerQuestion });
+      return send(200, { applications: list(), questions: questions().map((x) => ({ ...x, keep_for: (x.once && f?.keepable?.(x.question)?.country) || '' })), runs: runs(), to_check: toCheck(), results: sentences(), statuses: STATUSES, can_answer: !!f?.answerQuestion });
     }
-    if (at === 'GET /api/application') { const d = details(q.get('id')); return d ? send(200, d) : no(404, 'Not found'); }
+    if (at === 'GET /api/application') { const d = details(q.get('id')); return d ? send(200, { ...d, resume: await resumeOf(d) }) : no(404, 'Not found'); }
     if (at === 'GET /api/file') {
       const f = fileOf(q.get('id'), q.get('name')); if (!f) return no(404, 'Not found');
       return send(200, fs.readFileSync(f), path.extname(f) === '.png' ? 'image/png' : 'application/octet-stream', { 'content-disposition': 'attachment' });
     }
     if (at === 'POST /api/status') { const b = await body(req); const r = setStatus(String(b.id), { status: b.status, note: b.note }); return send(r.saved ? 200 : 400, r); }
+    if (at === 'POST /api/resume') {
+      const b = await body(req); const d = details(String(b.id));
+      if (!d || !(await resumeOf(d))?.names) return no(400, 'The resume can only be changed before the application is sent.');
+      const r = await (await import('../tailor/library.js')).changeChoice(d.folder, String(b.name), 'you'); return r.saved ? send(200, r) : no(400, r.message);
+    }
     if (at === 'POST /api/add') { const { url, title, company, status, on } = await body(req); const r = addApplication({ url, title, company, status, on }); return send(r.saved ? 200 : 400, r); }
+    if (at === 'POST /api/check') { const { id, ok, answer, was } = await body(req); const r = decide(String(id), { ok: ok === true, answer, was }); return send(r.saved ? 200 : 400, r); }
     if (at === 'POST /api/answer') {
       const { id, value, keep } = await body(req); const text = String(value ?? '').trim();
       if (!text || !questions().some((x) => x.id === id)) return no(400, text ? 'That question is no longer open.' : 'Type an answer first.');
@@ -70,15 +78,31 @@ export async function startTracker() {
   };
 }
 
+export function openFolder(dir) {
+  if (process.env.OPENSUBMIT_HEADLESS) return Promise.resolve(false);
+  return start(process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer.exe' : 'xdg-open', [dir], process.platform === 'win32'); // Explorer says it failed even when it worked
+}
 // Opens the person's normal browser, never the Chrome window OpenSubmit works in.
 export function openBrowser(url) {
   if (process.env.OPENSUBMIT_HEADLESS) return Promise.resolve(false);
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]];
+  return start(cmd, args);
+}
+function start(cmd, args, anyExit = false) {
   return new Promise((done) => {
     const p = spawn(cmd, args, { stdio: 'ignore', detached: true, windowsHide: true });
-    p.once('error', () => done(false)); p.once('exit', (c) => done(c === 0)); p.unref();
+    p.once('error', () => done(false)); p.once('exit', (c) => done(anyExit || c === 0)); p.unref();
     setTimeout(() => done(true), 3000).unref();
   });
+}
+
+// Which resume this application uses, and the others while it can still be changed.
+async function resumeOf(d) {
+  if (!d.folder) return null;
+  const { choiceOf, library } = await import('../tailor/library.js');
+  const c = choiceOf(d.folder); if (!c) return null;
+  const open = ['unfinished', 'ready', 'refused'].includes(d.status);
+  return { using: c.name, by: c.by, why: c.why, ...(open ? { names: (await library()).resumes.map((r) => r.name) } : {}) };
 }
 
 // Answers typed on the page are the person's own words. The part that keeps them may not be installed yet.

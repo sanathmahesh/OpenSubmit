@@ -11,6 +11,7 @@ process.env.OPENSUBMIT_HEADLESS = '1';
 const { Harness } = await import('../src/harness.js');
 const { needsPerson, isPersonal, norm } = await import('../src/rules.js');
 const store = await import('../src/store.js');
+const { confirmedAnswer, rememberAnswer } = await import('../src/answers.js');
 let site; let h; let n = 0;
 const toReview = async (mode = 'open') => { await h.open(`${site.url}/${mode}/job/${++n}`); await h.page.evaluate(() => show(3)); };
 const submits = () => h.page.evaluate(() => window.__submits);
@@ -123,6 +124,6 @@ test('the record is named after the job, not the banner on top of the site', asy
   assert.equal((await h.scan()).heading, 'Test Engineer');
 });
 test('answers about one company are not reused at another', () => {
-  for (const label of ['Have you worked here before?', 'How Did You Hear About Us?', 'Why do you want this job?', 'Have you ever been employed by Acme?']) { store.rememberAnswer({ type: 'text', label }, 'x'); assert.equal(store.savedAnswer({ type: 'text', label }), undefined, label); }
-  store.rememberAnswer({ type: 'choices', label: 'Which languages do you use?' }, ['Python']); assert.deepEqual(store.savedAnswer({ type: 'choices', label: 'Which languages do you use?' }), ['Python']);
+  for (const label of ['Have you worked here before?', 'How Did You Hear About Us?', 'Why do you want this job?', 'Have you ever been employed by Acme?']) { rememberAnswer({ type: 'text', label }, 'x', { confirmed: true }); assert.equal(confirmedAnswer({ type: 'text', label }), undefined, label); }
+  rememberAnswer({ type: 'choices', label: 'Which languages do you use?' }, ['Python'], { confirmed: true }); assert.deepEqual(confirmedAnswer({ type: 'choices', label: 'Which languages do you use?' }), ['Python']);
 });

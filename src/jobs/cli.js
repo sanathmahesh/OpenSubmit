@@ -1,7 +1,8 @@
 // opensubmit search / find / jobs / add, for people who like a terminal or want a daily run with cron.
 import { saveKey } from './extra.js';
 import { loadSearch, saveSearch, SEARCH_EXAMPLE } from './search.js';
-import { addFromFile, startSearch, stopSearch } from './find.js';
+import { startSearch, stopSearch } from './find.js';
+import { addLinks, addPasted, addPastedFile } from './links.js';
 import { linkedinAlerts } from './alerts.js';
 import { batchReport, finishJob, nextJob } from './batch.js';
 import { jobKey, listApplications } from '../store.js';
@@ -29,6 +30,7 @@ export async function jobsCli(cmd, args, say, ask) {
   if (cmd === 'find') {
     const run = startSearch({ minutes: Number(opt('minutes')) || Infinity, say: (r) => say(`${r.checked} boards checked, ${r.found} new jobs`) });
     process.once('SIGINT', () => { say('Stopping. The next search carries on from here.'); stopSearch(); });
+    run.first.then(() => { say('\nThe best so far:'); showJobs(listJobs({ limit: 10 }).jobs, say); say('\nThe search goes on. To see the list at any time, run "opensubmit jobs" in another window.\n'); });
     const c = await run.done;
     say(`\nNew jobs: ${run.found}. Checked ${c.checked} of ${c.boards} boards, ${c.failed} failed, ${c.closed_boards} no longer exist, ${c.left} still to do.`);
     for (const s of c.sources) say(`  ${s.source.padEnd(26)} ${String(s.checked).padStart(6)} of ${s.boards}${s.failed ? `, ${s.failed} failed: ${s.why}` : ''}${s.partly_read ? `, ${s.partly_read} only partly read` : ''}${s.stopped ? `. ${s.stopped}` : ''}`);
@@ -53,7 +55,7 @@ export async function jobsCli(cmd, args, say, ask) {
   }
   if (cmd === 'jobs') {
     const l = listJobs({ limit: Number(opt('limit')) || 25 });
-    for (const j of l.jobs) say(`${String(j.score).padStart(3)}  ${j.title}, ${j.company || 'company not stated'} (${j.place})\n     ${j.url}${j.open_yourself ? '\n     Open this one yourself.' : ''}`);
+    showJobs(l.jobs, say);
     return say(`${l.total} jobs fit. Batches take those at ${l.applies_from} or above.`);
   }
   if (cmd === 'alerts') {
@@ -64,19 +66,49 @@ export async function jobsCli(cmd, args, say, ask) {
     if (r.no_longer_needed) say(`\nNot in your search any more, so you can delete these on LinkedIn: ${r.no_longer_needed.join('; ')}`);
     return say(`\n${r.how.map((x) => `- ${x}`).join('\n')}\n\n${r.limits}\nTo add a saved email: opensubmit add <file>\nAfter you turn some on, run: opensubmit alerts --on 1,2`);
   }
-  if (cmd === 'add') return say(await addFromFile(args[0] || ''));
+  if (cmd === 'add') return addCli(args, say, ask);
   if (cmd === 'batch') return args[0] === 'run' ? runLocally(opt, say, ask) : say(batchReport());
+}
+
+const showJobs = (jobs, say) => { for (const j of jobs) say(`${String(j.score).padStart(3)}  ${j.title}, ${j.company || 'company not stated'} (${j.place})\n     ${j.url}${j.open_yourself ? '\n     Open this one yourself.' : ''}`); };
+
+// opensubmit add <links or a file>. For a LinkedIn link it asks which job it is, since it never opens LinkedIn.
+async function addCli(args, say, ask) {
+  let text = args.join('\n');
+  if (!text && ask) { say('Paste your job links, one per line, then press Enter on an empty line.'); for (;;) { const l = (await ask('')).trim(); if (!l) break; text += `${l}\n`; } }
+  if (!text) throw new Error('Give the links, or a file: opensubmit add <link> <link>, or opensubmit add <file>');
+  const show = (r) => {
+    if (r.queued === undefined) return say(r);
+    say(`${r.queued} ${r.queued === 1 ? 'job is' : 'jobs are'} queued. "opensubmit batch run" applies to them first.`);
+    for (const j of r.jobs) say(`  ${j.title}${j.company ? `, ${j.company}` : ''}\n    ${j.url}`);
+    for (const j of r.closed || []) say(`Closed already: ${j.title} ${j.url}`);
+    for (const j of r.already_started_or_sent || []) say(`Already ${j.state}: ${j.title} ${j.url}`);
+    for (const j of r.refused || []) say(`Not taken, ${j.why}: ${j.url}`);
+    for (const j of r.which_one || []) { say(`${j.company} has several openings called ${j.title}. Add the one you mean:`); for (const o of j.openings) say(`  ${o.place}: ${o.url}`); }
+    for (const j of r.find_on_the_web || []) say(`Not found on a board OpenSubmit knows: ${j.title || 'the job'}${j.company ? ` at ${j.company}` : ''}. Look for it on the employer's own site and add that link. (${j.url})`);
+    if (r.left_out) say(r.left_out);
+  };
+  const r = args.length === 1 && !/^https?:/i.test(args[0]) && !/linkedin\.com/i.test(args[0]) ? await addPastedFile(args[0]) : await addPasted(text); show(r);
+  const known = [];
+  for (const j of r.ask_the_user || []) {
+    if (!ask) { say(`OpenSubmit can't open this one. Add the link from the employer's own site instead: ${j.url}`); continue; }
+    say(`\nOpenSubmit can't open ${j.url}`);
+    const title = j.title || (await ask('Its job title (Enter to skip): ')).trim(); const company = title && (j.company || (await ask('The company: ')).trim());
+    if (title && company) known.push({ url: j.url, title, company });
+  }
+  if (known.length) show(await addLinks(known));
 }
 
 // The same batch, with a model on this computer. Submit still only happens inside applyLocally, behind the auto-submit switch.
 async function runLocally(opt, say, ask) {
   const { applyLocally, findModel } = await import('../local.js'); const { judgeLocally } = await import('./local.js');
-  say('Reading the best jobs first, to see which ones really fit.');
-  await judgeLocally(await findModel({ model: opt('model'), url: opt('url') }), { limit: Number(opt('limit')) || 15, say });
+  // Pasted links need no judging, so they work without a saved search.
+  if (loadSearch()) say('Reading the best jobs first, to see which ones really fit.');
+  if (loadSearch()) await judgeLocally(await findModel({ model: opt('model'), url: opt('url') }), { limit: Number(opt('limit')) || 15, say });
   for (;;) {
     const n = await nextJob();
     if (!['apply', 'unfinished'].includes(n.state)) return say(n.message);
-    say(`\n${n.job.title}, ${n.job.company}${n.job.score ? ` (match ${n.job.score}: ${n.job.why.join('; ')})` : ''}\n${n.job.url}`);
+    say(`\n${n.job.title}, ${n.job.company}${n.job.score && !n.job.user_picked_it ? ` (match ${n.job.score}: ${n.job.why.join('; ')})` : ''}\n${n.job.url}`);
     const a = (await ask('Press Enter to apply, or type skip or stop: ')).trim().toLowerCase();
     if (a === 'stop') { finishJob({ id: n.job.id, result: 'again' }); return; }
     if (a === 'skip') { finishJob({ id: n.job.id, result: 'skipped' }); continue; }

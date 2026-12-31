@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import { act, look, isChip } from './guide.js';
 import { change, read } from './jobs/files.js';
+import { confirmedAnswer } from './answers.js';
 import { factFor } from './facts.js';
 import { isPersonal, needsPerson, norm } from './rules.js';
 import { pickPlace } from './sites/index.js';
@@ -140,9 +141,9 @@ export async function autofillLearned(h) {
     if (!way || way === 'chips' || !(await doIt(h, p.id, p.wanted, way, false)).ok) continue;
     h.who[p.id] = 'your profile'; out.filled.push(p.id); out.problems = out.problems.filter((x) => x !== p); out.still_needed = out.still_needed?.filter((x) => x !== p.id);
   }
-  // What the person was asked once, word for word.
+  // What the person was asked once, word for word, and answers they confirmed.
   const s = await h.scan();
-  const again = Object.fromEntries((s?.fields || []).filter((f) => !f.value && !needsPerson(f) && !h.trouble[f.id]).map((f) => [f.id, factFor(f.label)]).filter(([, v]) => v !== undefined));
+  const again = Object.fromEntries((s?.fields || []).filter((f) => !f.value && !needsPerson(f) && !h.trouble[f.id]).map((f) => [f.id, factFor(f.label) ?? confirmedAnswer(f)]).filter(([, v]) => v !== undefined));
   if (Object.keys(again).length) add(await h.fill(again, { by: 'you, saved earlier' }));
   for (const q of await known(h)) {
     const v = !q.value && needsPerson(q) && q.options ? standingAnswer(q) : undefined;

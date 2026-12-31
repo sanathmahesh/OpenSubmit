@@ -1,5 +1,6 @@
 // Goes through every board and feed, keeps the jobs that fit, and keeps count of what was and was not checked.
-// A full pass over the employer list takes hours, so it carries on where it stopped and can run a little at a time.
+// A full pass over the employer list takes hours, so the likeliest employers go first, the best jobs are read while it runs,
+// and it carries on where it stopped.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { cleanPath } from '../resume.js';
@@ -9,7 +10,7 @@ import { company, fold, placeFit, ruleOut, sameTitle, score, titleFit, yearsWork
 import { checkLink } from '../safety.js';
 import { covered } from './extra.js';
 import { allBoards, boardsOf, clean, gaps, jobsFromText, jobsWithoutLinks, neverOpen, readBoard, readPosting, urlKey } from './sources.js';
-import { cutoff, loadSearch, need } from './search.js';
+import { cutoff, loadSearch, need, SEARCH_EXAMPLE } from './search.js';
 import { alertsGap } from './alerts.js';
 
 const HOUR = 36e5;
@@ -70,6 +71,19 @@ const reason = (e) => {
 };
 const timed = (run, ms) => { let t; const c = new AbortController(); return Promise.race([run(c.signal), new Promise((_, no) => { t = setTimeout(() => { c.abort(); no(new Error('timed out')); }, ms); })]).finally(() => clearTimeout(t)); };
 
+// Which employers to look at first: named after a place the person wants, or sharing a word with employers that
+// already had this work. Nothing is typed in by hand: for a nurse it learns "health" and "care" by itself.
+export function guesser(places = []) {
+  const towns = places.map((p) => fold(p.split(',')[0])).filter(Boolean); const seen = new Map(); const known = new Map(); let n = 0; let hits = 0;
+  const about = (b) => { let x = known.get(b); if (!x) { const name = fold(b.name); known.set(b, x = { words: [...new Set(name.split(' ').filter((w) => w.length > 2))], near: towns.some((t) => ` ${name} `.includes(` ${t} `)), dice: parseInt(crypto.createHash('md5').update(b.url).digest('hex').slice(0, 8), 16) / 2 ** 33 }); } return x; };
+  return {
+    learn(b, hit) { n++; hits += hit; for (const w of about(b).words) { const c = seen.get(w) || [0, 0]; c[0]++; c[1] += hit; seen.set(w, c); } },
+    // A word needs three employers before it counts. With nothing to go on, the order is mixed, so every kind of employer is tried early.
+    guess(b) { const x = about(b); const usual = (hits + 1) / (n + 20); return (x.near ? 2 : 0) + Math.max(usual, ...x.words.map((w) => { const c = seen.get(w); return c?.[0] > 2 ? (c[1] + usual * 8) / (c[0] + 8) : 0; })) + x.dice / 1e6; },
+  };
+}
+
+const ENOUGH = 10; // good matches, already read, that are worth showing while the search goes on
 let running = null;
 export const isSearching = () => Boolean(running);
 export const stopSearch = () => { if (running) running.stop = true; return running?.done; };
@@ -80,7 +94,8 @@ export function startSearch({ minutes = Infinity, all = allBoards(need()), reade
   const s = need();
   const free = lock('search');
   if (!free) throw new Error('Another search is running on this computer. get_jobs shows what it has found so far.');
-  const run = running = { stop: false, started: Date.now(), checked: 0, found: 0 };
+  const run = running = { stop: false, started: Date.now(), checked: 0, found: 0, ready: 0 };
+  run.first = new Promise((yes) => { run.enough = yes; });
   run.done = sweep(run, s, { minutes, all, reader, opener, say }).finally(() => { free(); running = null; });
   return run;
 }
@@ -98,22 +113,41 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
   const rank = (b) => { const r = log.boards[b.url]; return first.has(company(b.name)) || b.mine ? 0 : r?.fit ? 1 : !r ? 2 : 3; };
   const lanes = {};
   for (const b of all) if (due(b)) (lanes[b.lane || (b.feed ? 'feeds' : b.system)] ||= []).push(b);
-  for (const l of Object.values(lanes)) l.sort((a, b) => rank(a) - rank(b) || (log.boards[a.url]?.at || 0) - (log.boards[b.url]?.at || 0));
+  const g = guesser(s.remote === 'only' ? [] : s.places);
+  for (const b of all) if (!b.feed && log.boards[b.url]?.ok) g.learn(b, log.boards[b.url].fit ? 1 : 0);
+  const order = () => { for (const l of Object.values(lanes)) { const k = new Map(l.map((b) => [b, [rank(b), log.boards[b.url]?.at || 0, g.guess(b)]])); l.sort((a, b) => { const [x, y] = [k.get(a), k.get(b)]; return x[0] - y[0] || x[1] - y[1] || y[2] - x[2]; }); } };
+  order();
 
   let found = []; let shut = []; const refused = {};
+  // A job that can't fit anyway is kept in case the search changes, but without its description. Thousands of those would make every save slow.
+  const trim = (j) => { if (!j.description) return j; const { description, ...rest } = j; return ruleOut(rest, s) ? rest : j; };
   const flush = () => {
     if (!found.length && !shut.length) return write('checked.json', log);
-    const [f, g] = [found, shut]; found = []; shut = [];
+    const [f, gone] = [found, shut]; found = []; shut = [];
     change('jobs.json', {}, (list) => {
-      run.found += mergeJobs(list, f);
+      run.found += mergeJobs(list, f.map(trim));
       // A job that has left its own board is closed.
-      const live = new Map(g.map((x) => [x.board, x.keys]));
+      const live = new Map(gone.map((x) => [x.board, x.keys]));
       for (const j of Object.values(list)) if (live.has(j.board) && !live.get(j.board).has(urlKey(j.url))) j.closed = Date.now();
     });
     write('checked.json', log);
   };
-  const timer = setInterval(() => { flush(); say(run); }, 5000);
+  // A long list takes longer to save, so then it is saved less often and the computer stays quick.
+  let timer; const tick = () => { const t = Date.now(); flush(); order(); say(run); timer = setTimeout(tick, Math.max(4000, (Date.now() - t) * 10)); };
+  timer = setTimeout(tick, 2000);
   const over = () => run.stop || Date.now() > end;
+  let swept; const finished = new Promise((yes) => { swept = yes; }); let going = true;
+  const early = (async () => {
+    for (let left = 60, pause = 1000; going && !over() && !(left < 1 && run.ready >= ENOUGH);) {
+      let t; await Promise.race([finished, new Promise((yes) => { t = setTimeout(yes, pause); })]); clearTimeout(t);
+      if (!going || !run.found) continue;
+      const good = ranked().filter((j) => j.score >= cutoff(s)); const todo = good.filter((j) => unread(j)).slice(0, Math.min(8, left)); left -= todo.length;
+      run.ready = good.length - good.filter(unread).length;
+      if (run.ready >= ENOUGH) run.enough();
+      pause = todo.length ? 500 : 3000;
+      if (todo.length) await fillMany(todo.map((j) => j.id), opener);
+    }
+  })().catch(() => {}); // the search itself matters more than reading ahead
 
   try {
     await Promise.all(Object.entries(lanes).map(async ([lane, queue]) => {
@@ -129,12 +163,12 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
             if (!r.partial && !b.feed && (r.jobs.length || log.boards[b.url]?.n === 0)) shut.push({ board: b.url, keys: new Set(r.jobs.map((j) => urlKey(j.url))) });
             refused[lane] = 0;
           } catch (e) { rec.why = reason(e); refused[lane] = ['refused', 'could not connect'].includes(rec.why) ? (refused[lane] || 0) + 1 : 0; }
-          log.boards[b.url] = rec; run.checked++;
+          log.boards[b.url] = rec; run.checked++; if (rec.ok && !b.feed) g.learn(b, rec.fit ? 1 : 0);
         }
       };
       await Promise.all(Array.from({ length: lane === 'feeds' ? 6 : LANES[lane] || 6 }, worker));
     }));
-  } finally { clearInterval(timer); flush(); }
+  } finally { clearTimeout(timer); going = false; swept(); await early; flush(); }
   // Lists that ask OpenSubmit to stop are left alone for the rest of the pass, and the person is told.
   const stopped = Object.keys(refused).filter((l) => l !== 'feeds' && refused[l] >= GIVE_UP);
   write('coverage.json', { at: Date.now(), stopped });
@@ -142,18 +176,20 @@ async function sweep(run, s, { minutes, all, reader, opener, say }) {
   return coverage(all);
 }
 
+const unread = (j) => !j.description && !j.read_at;
 // Fills in the description of the best jobs whose list left it out, so they are scored on more than a title.
 export async function readBest({ limit = 60, opener = readPosting, stop = () => false } = {}) {
-  const todo = ranked().filter((j) => !j.description && !j.read_at).slice(0, limit);
-  for (let i = 0; i < todo.length && !stop(); i += 4) await Promise.all(todo.slice(i, i + 4).map((j) => fillIn(j.id, opener)));
+  const todo = ranked().filter(unread).slice(0, limit);
+  for (let i = 0; i < todo.length && !stop(); i += 8) await fillMany(todo.slice(i, i + 8).map((j) => j.id), opener);
 }
 // The bare words of a page only count as a description if they name the job. Some pages show a list or a login instead.
 const checkWords = (p, title) => { if (p?.page_words) { delete p.page_words; if (title && !fold(p.description).includes(fold(title).split(' ').slice(0, 4).join(' '))) delete p.description; } return p; };
-export async function fillIn(id, opener = readPosting) {
-  const job = read('jobs.json', {})[id];
-  let p = null; try { p = job && checkWords(await opener(job.url), job.title); } catch (e) { if (reason(e) === 'gone') p = { closed: true }; }
-  return change('jobs.json', {}, (list) => {
-    const j = list[id]; if (!j) return null;
+export const fillIn = async (id, opener) => (await fillMany([id], opener))[0];
+export async function fillMany(ids, opener = readPosting) {
+  const before = read('jobs.json', {});
+  const pages = await Promise.all(ids.map(async (id) => { const job = before[id]; try { return job && checkWords(await opener(job.url), job.title); } catch (e) { return reason(e) === 'gone' ? { closed: true } : null; } }));
+  return change('jobs.json', {}, (list) => ids.map((id, i) => {
+    const j = list[id]; let p = pages[i]; if (!j) return null;
     j.read_at = Date.now();
     if (p?.url) { // a short link, now that we know where it goes
       const { url } = p; delete p.url;
@@ -161,7 +197,7 @@ export async function fillIn(id, opener = readPosting) {
     }
     if (p) { const { closed, ...rest } = p; if (rest.description) rest.description = clean(rest.description); for (const [k, v] of Object.entries(rest)) if (v && !j[k]) j[k] = v; if (closed) j.closed = Date.now(); }
     return j;
-  });
+  }));
 }
 
 // What the person's AI thought of a job counts more than the score worked out here, until the person wants something else.
@@ -176,10 +212,12 @@ export function judgeJobs({ jobs }) {
   return { saved, ...(unknown.length ? { not_on_the_list: unknown } : {}), good: all.filter((j) => j.judged && j.score >= cutoff(search)).length, not_judged_yet: all.filter((j) => !j.judged).length };
 }
 
+// Pasted links work without a search. Anything else needs one.
+export const asked = () => loadSearch() || (Object.values(read('jobs.json', {})).some((j) => j.asked) ? { ...SEARCH_EXAMPLE, titles: [] } : need());
 // The list as the person should see it: everything that fits, best first.
-export function ranked({ search = need(), list = read('jobs.json', {}), now = Date.now() } = {}) {
+export function ranked({ search = asked(), list = read('jobs.json', {}), now = Date.now() } = {}) {
   const years = yearsWorked(loadProfile()); const sig = wishOf(search);
-  return Object.values(list).filter((j) => !j.closed && !ruleOut(j, search, now)).map((j) => ({ ...j, ...score(j, search, years, now), ...judged(j, sig), place: placeFit(j, search) })).sort((a, b) => b.score - a.score || (b.posted || 0) - (a.posted || 0));
+  return Object.values(list).filter((j) => !j.closed && (j.asked || !ruleOut(j, search, now))).map((j) => ({ ...j, ...score(j, search, years, now), ...judged(j, sig), place: placeFit(j, search) })).sort((a, b) => b.score - a.score || (b.posted || 0) - (a.posted || 0));
 }
 
 // What was checked, what failed and what is still to do, source by source. Nothing is left out quietly.
@@ -226,7 +264,7 @@ export async function addFromText(text, { reader = readBoard, opener = readPosti
   return { added: new Set(ids).size, ...lost, jobs: [...new Set(ids)].map((id) => { const j = list[id]; const out = s?.titles.length && j.title ? ruleOut(j, s) : null; return { id, title: j.title || 'unknown', company: j.company, url: j.url, ...(j.closed ? { closed: true } : {}), ...(out ? { does_not_fit: out } : {}), ...(j.direct ? {} : { open_yourself: true }) }; }) };
 }
 // Openings the person's AI found on the web by itself. Each page is opened to see that it is real and still there.
-const RELISTS = /(^|\.)(simplyhired|talent|jooble|jobrapido|careerjet|adzuna|monster|careerbuilder|snagajob|lensa|jobleads|learn4good|jora|recruit)\.[a-z.]+$/i;
+export const RELISTS = /(^|\.)(simplyhired|talent|jooble|jobrapido|careerjet|adzuna|monster|careerbuilder|snagajob|lensa|jobleads|learn4good|jora|recruit)\.[a-z.]+$/i;
 export async function addFound(jobs, { opener = readPosting } = {}) {
   const good = []; const refused = [];
   for (let i = 0; i < jobs.length; i += 4) {
@@ -251,7 +289,7 @@ export async function addFound(jobs, { opener = readPosting } = {}) {
     jobs: good.map((g, i) => { const j = list[ids[i]]; const out = s?.titles.length ? ruleOut(j, s) : null; return { id: j.id, title: j.title, ...(out ? { does_not_fit: out } : {}), ...(g.note ? { not_checked: g.note } : {}), ...(j.description ? {} : { no_description: true }), ...(j.direct ? {} : { open_yourself: true }) }; }),
   };
 }
-async function findDirect(jobs, { reader, look }) {
+export async function findDirect(jobs, { reader, look }) {
   const out = []; const seen = new Map();
   for (const j of jobs.filter((x) => !x.direct && x.company && x.title)) for (const b of look(j.company).slice(0, 3)) {
     if (!seen.has(b.url)) seen.set(b.url, timed((signal) => reader(b, { wanted: () => true, signal }), 45000).then((r) => r.jobs, () => []));

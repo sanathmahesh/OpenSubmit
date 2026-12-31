@@ -47,7 +47,7 @@ OpenSubmit is not on npm yet, so `npx opensubmit` won't work.
 **With Claude Code or Codex.** Open a new terminal, start `claude` or `codex`, and say these one at a time:
 
 1. **"Set up my OpenSubmit profile from my resume."** It shows you what it found. Nothing is saved until you say it's right.
-2. **"Use OpenSubmit to apply to this job: (link)"** Chrome opens and the form fills in. If a question needs you, it asks.
+2. **"Use OpenSubmit to apply to this job: (link)"** Chrome opens and the form fills in. If a question needs you, it asks. You can also paste many links at once, and it works through them one by one.
 3. **Read it over in Chrome and press Submit.**
 
 **With a model on your own computer.** Start [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai) or llama.cpp with a model loaded, then run the line below. [Which models work well](docs/applying.md#use-a-model-on-your-own-computer).
@@ -61,7 +61,7 @@ It also works with [any app that supports MCP](docs/applying.md#use-another-ai-a
 ## What else it can do
 
 - **[Find the jobs](docs/finding-jobs.md).** Say "Night shift ICU nurse near Pittsburgh, no management. Find jobs and apply to the best ones." It looks through about 65,000 employer job boards and the web, and scores how well each job fits.
-- **[Fit your resume to each job](docs/applying.md#a-resume-for-each-job).** It can reorder and reword your resume but not add to it, and you see every change first.
+- **[Fit your resume to each job](docs/applying.md#a-resume-for-each-job).** It can reorder and reword your resume but not add to it, and you see every change first. Keep [more than one](docs/applying.md#more-than-one-resume) and the best fit is used.
 - **[Run every day by itself](docs/daily-runs.md).** `~/.opensubmit/opensubmit schedule 8:00` looks for new jobs, fills in the ones that fit and leaves you a summary.
 - **[Show every application in one place](docs/applying.md#see-every-application).** Tell your AI "show my applications", or run `~/.opensubmit/opensubmit tracker`.
 - **[Make accounts and sign in](docs/applying.md#the-questions-setup-asks)** when a company wants one, if you say yes in setup.
@@ -86,7 +86,8 @@ Everything is in one folder on your computer, `.opensubmit` in your home folder:
 | What | Where |
 | --- | --- |
 | Your profile | `profile.json` |
-| Answers to ordinary questions, so you aren't asked twice | `answers.json` |
+| Answers to ordinary questions. Ones you gave or confirmed are reused, ones your AI worked out wait for you to check | `answers.json` |
+| How each application went. See it with `~/.opensubmit/opensubmit results` | `jobs/results.json` |
 | What you told it that isn't in your resume, and questions still waiting for you | `jobs/facts.json`, `jobs/questions.json` |
 | The steps that worked on each site | `jobs/learned.json` |
 | Your visa, salary and personal answers. Change them with `~/.opensubmit/opensubmit answers` | `standing.json` |

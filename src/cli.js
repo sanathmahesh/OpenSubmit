@@ -17,9 +17,12 @@ opensubmit fill <job link>    fill the basics with no AI at all
 opensubmit profile            show your saved profile
 opensubmit answers            your saved visa, salary and personal answers
 opensubmit facts              what you told it that isn't in your resume (--forget "the question")
+opensubmit resumes            your resumes, and the folder to put more in ("resumes open")
+                              resumes add <file>   resumes use <name>   resumes use best
 opensubmit tailoring          how freely your AI may fit your resume to each job
 opensubmit tracker            every application and its status, on a page only you can open
 opensubmit log                what you applied to, and what looks off
+opensubmit results            how it is going: sent, stopped and why, corrected, time taken (--all)
 opensubmit auto-login on      make accounts on job sites and sign in by itself
 opensubmit accounts           which accounts it has (save, show or forget one with its job link)
 opensubmit mail connect       read emailed codes from a Gmail inbox you choose ("mail off" stops it)
@@ -36,7 +39,7 @@ opensubmit jobs               the best matches so far (--limit 50)
 opensubmit judge              have a model on this computer read the best ones and say how well they fit
 opensubmit source             add a free key for Adzuna or USAJOBS, which cover more kinds of work
 opensubmit alerts             the LinkedIn job alerts to turn on for your search
-opensubmit add <file>         add jobs from a saved LinkedIn alert email or a list of links
+opensubmit add <links>        queue job links, as many as you like. Also takes a file: a list of links or a saved LinkedIn alert email
 opensubmit batch              what was applied to, and what is waiting for you
 opensubmit batch run          apply to the best matches with a model on this computer
 
@@ -70,6 +73,7 @@ const run = async () => {
   }
   if (['auto-login', 'accounts', 'sign-out', 'mail'].includes(cmd)) return (await import('./accounts-cli.js')).accountsCommand(cmd, arg, args[1], say);
   if (cmd === 'tracker') return (await import('./tracker/server.js')).trackerCommand(say);
+  if (cmd === 'results') return (await import('./results.js')).resultsCommand(say, args);
   if (cmd === 'log') {
     const all = store.listApplications();
     if (!all.length) say('No applications yet.');
@@ -88,9 +92,10 @@ const run = async () => {
     return;
   }
   if (cmd === 'facts') {
-    const f = await import('./facts.js');
-    if (option('forget')) return say(f.forgetFact(option('forget')) ? 'Forgotten.' : 'There is no such question.');
-    const all = f.facts();
+    const f = await import('./facts.js'); const a = await import('./answers.js');
+    if (option('forget')) return say([f.forgetFact(option('forget')), a.forgetAnswer(option('forget'))].some(Boolean) ? 'Forgotten.' : 'There is no such question.');
+    const all = [...f.facts(), ...a.reused()]; const left = a.toCheck().length;
+    if (left) say(`${left} answers your AI worked out are waiting for you to check. They are not used again until you do: opensubmit tracker\n`);
     return say(all.length ? all.map((x) => `${x.question}\n  ${x.answer}`).join('\n') : 'Nothing yet. When a job needs something your resume does not say, OpenSubmit asks once and keeps the answer here.');
   }
   if (cmd === 'answers') {
@@ -98,6 +103,7 @@ const run = async () => {
     const { askStanding } = await import('./setup.js');
     return say(await person((ask) => askStanding(say, ask)) ? '\nSaved.' : 'This version cannot save these yet. Run "opensubmit update".');
   }
+  if (cmd === 'resumes') return (await import('./tailor/cli.js')).resumesCommand(args, say);
   if (cmd === 'tailoring') return (await import('./tailor/cli.js')).tailoringCommand(args, say, person);
   if (cmd === 'fill' && arg) {
     await useChrome();
@@ -113,7 +119,7 @@ const run = async () => {
   }
   if (['search', 'find', 'jobs', 'judge', 'source', 'alerts', 'add', 'batch'].includes(cmd)) {
     const { jobsCli } = await import('./jobs/cli.js');
-    if (['search', 'source'].includes(cmd) && process.stdin.isTTY) return person((ask) => jobsCli(cmd, args, say, ask));
+    if (['search', 'source', 'add'].includes(cmd) && process.stdin.isTTY) return person((ask) => jobsCli(cmd, args, say, ask));
     if (cmd !== 'batch' || args[0] !== 'run') return jobsCli(cmd, args, say);
     if (!process.stdin.isTTY) throw new Error('"batch run" asks you questions, so run it yourself in a terminal.');
     await useChrome();

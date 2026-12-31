@@ -15,3 +15,14 @@ export async function tailoringCommand(args, say, person) {
   const s = settings();
   say(`Tailoring is ${s.mode}, and you ${s.review ? 'see each one first' : 'do not review them'}.\n\n${Object.entries(MODES).map(([k, v]) => `opensubmit tailoring ${k.padEnd(12)} ${v}`).join('\n')}\nopensubmit tailoring review off   Use them without asking you first`);
 }
+
+export async function resumesCommand([a, ...rest], say) {
+  const { addResume, overview, resumesFolder, setAlways } = await import('./library.js'); const what = rest.join(' ');
+  if (a === 'add') return say(`Added ${await addResume(what)}. The best fit is picked for each job.`);
+  if (a === 'use') return say(await setAlways(what));
+  if (a === 'open') { const ok = await (await import('../tracker/server.js')).openFolder(resumesFolder()); return say(ok ? 'Put your resumes in the folder that just opened.' : `Put your resumes in ${resumesFolder()}`); }
+  const o = await overview();
+  say(o.resumes.length ? o.resumes.map((r) => `- ${r.name}${r.in_profile ? '  (from your profile)' : ''}`).join('\n') : 'No resumes yet.');
+  if (o.cannot_use) say(`\nNot used:\n${o.cannot_use.map((r) => `- ${r.name}: ${r.why}`).join('\n')}`);
+  say(`\nUsed for each job: ${o.for_each_job}.\nTo add one, run "opensubmit resumes open" and put it in the folder. A name like "data-analyst.pdf" helps pick the right one.\nFolder: ${o.folder}`);
+}

@@ -5,12 +5,14 @@ import { chromium } from 'playwright-core';
 import { scanPage, openLists, openOptions, emptySpot, tagPersonal, declineCookies } from './scan.js';
 import { adaptPage, embeddedForm, fillList, fillYesNo, waitForUpload, isLocation, pickPlace, locationOf, datePart } from './sites/index.js';
 import { standingAnswer, standingConsent } from './standing.js';
-import { documentFor, keepPosting, readPosting, wrongDocument } from './tailor/documents.js';
+import { documentFor, startDocuments, readPosting, wrongDocument } from './tailor/documents.js';
 import { needsPerson, isPersonal, norm, PERSONAL_SOURCE } from './rules.js';
 import { checkLink, isJobSite, neverOpen, cleanUrl, signInWarning, lockBrowserFolder, launchOptions } from './safety.js';
 import { findSignIn, SECRET } from './signin.js';
 import { Accounts } from './accounts.js';
-import { home, isSecret, loadProfile, loadConfig, savedAnswer, rememberAnswer, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
+import { confirmedAnswer, rememberAnswer } from './answers.js';
+import { Try } from './results.js';
+import { home, isSecret, loadProfile, loadConfig, AppLog, alreadySubmitted, maybeSubmitted } from './store.js';
 
 // norm() drops signs, but "< 1 year" is not "> 1 year".
 const key = (s) => (norm(s) ? `${norm(s)}|${String(s).replace(/[^<>\u2264\u2265]/g, '')}` : squash(s));
@@ -118,9 +120,9 @@ const BY_HAND = /nothing for this|kept changing|disappeared|would not close|not 
 const LOOK = 'OpenSubmit does not know this page, so find the way yourself: call look_at_page, then page_action to click towards the application form. If you get stuck, ask the user to look at the Chrome window.';
 
 export class Harness {
-  constructor({ vault, mail } = {}) { this.accounts = new Accounts(vault, mail); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.reset(); }
+  constructor({ vault, mail } = {}) { this.accounts = new Accounts(vault, mail); this.personWait = process.env.OPENSUBMIT_HEADLESS === '1' ? 0 : 45000; this.busy = 0; this.turn = 0; this.reset(); }
   // lists: choices seen in an opened list that made the question the person's. started: something was already filled.
-  reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.fresh = null; this.trail = []; this.popup = null; this.broke = new Set(); }
+  reset() { this.who = {}; this.wanted = {}; this.confirmed = new Set(); this.trouble = {}; this.secret = new Set(); this.lists = {}; this.started = false; this.byHand = {}; this.opened = null; this.fresh = null; this.trail = []; this.popup = null; this.broke = new Set(); this.result = new Try(); this.kept = new Set(); this.watching = null; }
 
   async browser() {
     if (this.page && !this.page.isClosed()) return this.page;
@@ -136,7 +138,7 @@ export class Harness {
     this.ctx.on('page', async (p) => { if ((await p.opener().catch(() => null)) === this.page) this.popup = p; });
     return this.page;
   }
-  async close() { await this.ctx?.close(); this.ctx = this.page = null; }
+  async close() { this.watching = null; await this.ctx?.close(); this.ctx = this.page = null; }
 
   async scan(arg = {}) {
     const g = await findSignIn(this.page);
@@ -197,9 +199,10 @@ export class Harness {
     if (at === 'about:blank') return null;
     const ok = checkLink(at);
     const why = !ok.url ? ok.why : neverOpen(at) ? 'OpenSubmit does not use that site, because it limits accounts that use tools like this' : '';
-    if (why) { await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The page led somewhere OpenSubmit won't go, so it was closed: ${why}. Tell the user.`, questions: [] }; }
+    if (why) { this.result.stopped('unsafe link', why); await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The page led somewhere OpenSubmit won't go, so it was closed: ${why}. Tell the user.`, questions: [] }; }
     if (this.started || !isJobSite(new URL(at).hostname)) return null;
     const url = cleanUrl(at); const done = alreadySubmitted(url) || maybeSubmitted(url);
+    if (done && done.dir !== this.log?.dir) this.result.stopped('already applied');
     if (done && done.dir !== this.log?.dir) return { state: done.status === 'submitted' ? 'already_applied' : 'maybe_applied', message: `This leads to a job that was ${done.status === 'submitted' ? 'already submitted' : 'maybe submitted before'}. Stop and tell the user. The record is in ${done.dir}`, questions: [] };
     this.landedOn = url; this.log?.alsoAt(url);
     return null;
@@ -253,9 +256,15 @@ export class Harness {
     await this.browser();
     this.reset(); this.log = null;
     this.url = ok.url; this.signInWhy = null;
-    try { await this.page.goto(ok.url, { waitUntil: 'domcontentloaded' }); } catch (e) { throw new Error(`could not open ${new URL(url).host} (${(e.message.match(/net::\w+|Timeout/) || ['no answer'])[0]})`); }
+    this.result.begin({ url, ai: this.ai, alone: this.alone });
+    try { await this.page.goto(ok.url, { waitUntil: 'domcontentloaded' }); } catch (e) {
+      const why = `could not open ${new URL(url).host} (${(e.message.match(/net::\w+|Timeout/) || ['no answer'])[0]})`; this.result.stopped('page did not open', why);
+      // Chrome's own error page is still on its way in this tab and would push aside the next job too, so go on in a new one.
+      const old = this.page; this.page = await this.ctx.newPage().catch(() => old); if (this.page !== old) await old.close().catch(() => {});
+      throw new Error(why);
+    }
     const landed = checkLink(this.page.url());
-    if (!landed.url) { await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The link led somewhere else, so it was closed: ${landed.why}. Tell the user.`, questions: [] }; }
+    if (!landed.url) { this.result.stopped('unsafe link', landed.why); await this.page.goto('about:blank'); return { state: 'unsafe_link', message: `The link led somewhere else, so it was closed: ${landed.why}. Tell the user.`, questions: [] }; }
     let s = await this.settle();
     this.landedOn = null;
     this.job = s.heading || s.title;
@@ -264,7 +273,7 @@ export class Harness {
     try { s = await this.unframe(s); this.job = s.heading || s.title; posting = await readPosting(this.page); s = await this.reach(s); } catch (e) { this.broke.add(`the way to the form (${e.message.split('\n')[0].slice(0, 100)})`); s = await this.settle(); }
     const bad = await this.wrongPlace();
     if (bad) return bad;
-    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); if (posting) keepPosting(this.log, posting); for (const b of this.broke) this.log.event('built-in help stopped working here', b); if (this.landedOn) this.log.alsoAt(this.landedOn); }
+    if (!['closed', 'already_applied'].includes(s.kind)) { this.log = new AppLog(url, this.job); await startDocuments(this.log, this.job, posting); for (const b of this.broke) this.log.event('built-in help stopped working here', b); if (this.landedOn) this.log.alsoAt(this.landedOn); }
     return this.view(s);
   }
   // A form shown in a frame is opened by itself, because scanPage only reads the top page.
@@ -331,7 +340,8 @@ export class Harness {
   }
 
   // What the AI sees: the questions, nothing else.
-  view(s) {
+  view(s, last) {
+    this.result.see(s, { job: this.job, why: this.signInWhy, failed: Object.keys(this.trouble), last });
     const says = {
       closed: 'This job is closed. Tell the user and stop.',
       already_applied: 'The site says the user already applied for this job. Tell them and stop.',
@@ -350,7 +360,7 @@ export class Harness {
         ...(f.value ? { value: isPersonal(f) ? '[answered]' : f.value.length > 80 ? `${f.value.slice(0, 80)}...` : f.value } : {}),
         ...(f.options && !f.hide ? { options: f.options } : {}), ...(f.format ? { format: f.format } : {}),
         ...(needsPerson(f) ? { ask_user: true } : {}), ...(f.about && !f.value ? { about: f.about } : {}),
-        ...(!f.value && savedAnswer(f) !== undefined ? { answer_used_before: savedAnswer(f) } : {}),
+        ...(!f.value && confirmedAnswer(f) !== undefined ? { confirmed_answer: confirmedAnswer(f) } : {}),
       })),
       ...(s.errors.length ? { errors_on_page: s.errors } : {}),
       ...(s.yours?.length ? { left_to_the_user: s.yours.map((x) => x.label) } : {}),
@@ -410,11 +420,18 @@ export class Harness {
     let picked;
     if (f.type === 'text' || f.type === 'long_text') {
       if (f.format && !new RegExp(`^${f.format.replace(/[MDY]/g, '\\d')}$`).test(String(value))) return { ok: false, why: `write the date as ${f.format}` };
-      await at('field').fill(String(value));
+      const gone = async (e) => { if (!/Timeout/.test(e.message) || await at('field').count()) throw e; };
+      // A page can put a new box in place of this one just after it was found. Then find it once more.
+      try { await at('field').fill(String(value), { timeout: 2000 }); } catch (e) {
+        if (!/Timeout|detached|not attached/i.test(e.message)) throw e;
+        const again = await this.scan({ mark: id });
+        if (again?.fields.find((x) => x.id === id)?.type !== f.type) throw e;
+        await at('field').fill(String(value));
+      }
       // Boxes that shape a date as it is typed ignore text that arrives all at once.
       if (f.format && (await at('field').inputValue()) !== String(value)) { await at('field').click(); await at('field').fill(''); await at('field').pressSequentially(String(value), { delay: 30 }); }
       if (f.calendar) await this.page.keyboard.press('Escape'); // closes the calendar, and keeps the date
-      await at('field').blur();
+      await at('field').blur({ timeout: 2000 }).catch(gone); // swapped while typing: what it says is read back later anyway
     }
     else if (f.type === 'select') {
       const o = pick(value, f.options);
@@ -541,6 +558,15 @@ export class Harness {
   // Fill many answers, then read the whole page again and compare. A wrong box is never reported as fine.
   // Boxes that came out wrong get one more try, because pages re-draw themselves while you type.
   async fill(answers, opts = {}) {
+    this.busy++;
+    await this.quiet();
+    try {
+      const out = await this.fillTwice(answers, opts);
+      this.result.filled({ still_needed: out.still_needed, failed: Object.keys(this.trouble), answered: (opts.confirmed || []).filter((id) => out.filled.includes(id)).length });
+      return out;
+    } finally { this.busy--; this.turn++; }
+  }
+  async fillTwice(answers, opts) {
     await this.browser();
     const out = await this.fillAndCheck(answers, opts);
     const again = out.problems.filter((x) => x.wanted !== undefined);
@@ -574,6 +600,8 @@ export class Harness {
         if (r.ask) { delete this.wanted[id]; out.ask_user.push(id); continue; }
         if (!r.ok) { this.trouble[id] = r.why; out.problems.push({ id, ...r, ok: undefined, ...(f.required ? {} : { optional: 'if nothing fits, answer it with "" to leave it blank' }) }); continue; }
         if (r.left_out) out.problems.push({ id, why: 'some answers have no exact match on this site\'s list, so they were left out', left_out: r.left_out });
+        // The person said in the chat that something already filled in should be different.
+        if (!retry && confirmed.includes(id) && this.wanted[id] && f.value && this.who[id] && this.who[id] !== 'you' && norm([].concat(value).join(' ')) !== norm(shouldSay(this.wanted[id]))) this.result.corrected(s.step, f, this.who[id], shouldSay(this.wanted[id]), [].concat(value).join('; '));
         this.wanted[id] = { value, type: f.type, picked: r.picked, before: retry ? this.wanted[id]?.before : f.value }; if (!retry) this.who[id] = saved ? 'you, saved during setup' : confirmed.includes(id) ? 'you' : by;
         if (confirmed.includes(id)) this.confirmed.add(id);
       }
@@ -588,7 +616,7 @@ export class Harness {
       if (!f) { if (id in answers) { this.trouble[id] = 'gone'; out.problems.push({ id, why: 'the question disappeared after filling, so it could not be checked' }); } continue; }
       const last = shouldSay(w);
       const good = matches(f, w);
-      if (good) { delete this.trouble[id]; if (id in answers) { out.filled.push(id); if (['your AI', 'you'].includes(this.who[id])) rememberAnswer(f, w.value); } } else {
+      if (good) { delete this.trouble[id]; if (id in answers) { out.filled.push(id); if (['your AI', 'you'].includes(this.who[id])) rememberAnswer(f, w.value, { confirmed: this.who[id] === 'you', ...this.jobNow() }); } } else {
         this.trouble[id] = 'does not match'; out.problems.push({ id, why: 'the box does not say what we typed', ...(isPersonal(f) ? { wanted: '[personal]', page_says: f.value ? '[answered]' : '(blank)' } : { wanted: last, page_says: f.value || '(blank)' }) });
       }
     }
@@ -693,24 +721,65 @@ export class Harness {
       if (!s.errors.length && !Object.keys(this.trouble).length && !s.fields.some((f) => f.required && !f.value)) this.log?.status('ready');
       await this.shot('before-submit.png');
       const sure = s.buttons.some((b) => FINAL.test(b.text));
-      return { ...this.view(s), state: 'last_page', message: 'This looks like the last page: there is no Next button, or it would send the application. Ask the user to check it, and don\'t press Submit.', ...(sure ? {} : { tip: 'No Submit button was found either. If more pages should follow, call look_at_page and find the button that leads on.' }) };
+      this.watch();
+      return { ...this.view(s, true), state: 'last_page', message: 'This looks like the last page: there is no Next button, or it would send the application. Ask the user to check it, and don\'t press Submit.', ...(sure ? {} : { tip: 'No Submit button was found either. If more pages should follow, call look_at_page and find the button that leads on.' }) };
     }
     this.started = true; this.wanted = {}; this.byHand = {};
     const n = await this.settle(s);
     if (n.step === s.step && n.url === s.url && n.errors.length) return { ...this.view(n), message: 'The site did not accept this page. Fix these first.' };
-    if (n.kind === 'review') { this.log?.status('ready'); await this.shot('before-submit.png'); }
+    if (n.kind === 'review') { this.log?.status('ready'); await this.shot('before-submit.png'); this.watch(); }
     const ids = (x) => JSON.stringify(x.fields.map((f) => f.id));
     if (n.kind === 'form' && n.step === s.step && n.url === s.url && ids(n) === ids(s)) return { ...this.view(n), message: 'The page did not move on, and it gives no reason. Call look_at_page to see what is missing, and use page_action for it.' };
     return this.view(n);
   }
   // Saves the page to the log. If a box no longer says what we typed, the person changed it, so the log says so.
   keep(s) {
+    this.noticeChanges(s);
+    this.kept.add(s.step);
     const who = { ...this.who };
     for (const f of s.fields) if (this.wanted[f.id] && !matches(f, this.wanted[f.id])) delete who[f.id];
     // What was clicked in place by the AI, on controls the page reader can't list.
     const extra = Object.values(this.byHand).filter((b) => !s.fields.some((f) => f.id === b.id));
     for (const b of extra) who[b.id] = b.by;
     this.log?.page(s.step, [...s.fields, ...extra], who);
+  }
+  // Waits for a look by watch() to finish. A look takes away the marks a step uses to find its box.
+  async quiet() { await this.looking?.catch(() => {}); }
+  jobNow() { return { job: this.job || '', key: this.log?.rec.key || '' }; }
+  // Boxes that say something else than what was put there. The person changed them, so what was there was wrong.
+  noticeChanges(s, watched) {
+    const before = this.kept.has(s.step) ? this.log?.rec.pages[s.step || 'form'] || [] : [];
+    for (const f of s.fields) {
+      const w = this.wanted[f.id]; const by = this.who[f.id]; const old = w ? null : before.find((x) => x.question === f.id && x.answer && !x.answer.startsWith('['));
+      if (!by || by === 'you' || f.type === 'file' || this.trouble[f.id] || (!f.value && !watched) || (w ? matches(f, w) : !old || old.answered_by !== by || old.answer === f.value)) continue;
+      this.result.corrected(s.step, f, by, w ? shouldSay(w) : old.answer, f.value);
+      rememberAnswer(f, f.value, { fixed: true, ...this.jobNow() });
+    }
+  }
+  // On the last page the person reads, corrects and presses Submit in Chrome. This only looks, so both are written down without anyone telling the AI.
+  watch() {
+    if (this.alone || !this.log) return;
+    const mine = this.watching = {}; const until = Date.now() + 2 * 36e5; const site = new URL(this.page.url()).host; let first = null;
+    const again = () => { setTimeout(look, this.watchEvery || 2000).unref(); };
+    const look = async () => {
+      const on = () => this.watching === mine && this.page && !this.page.isClosed();
+      if (!on() || Date.now() > until) return;
+      const turn = this.turn;
+      try {
+        const s = this.busy ? null : await (this.looking = this.scan());
+        if (!on() || new URL(this.page.url()).host !== site) return; // they went somewhere else
+        // Another job on the same site. Sending that one says nothing about this one.
+        const at = s && ['form', 'job', 'review'].includes(s.kind) && s.heading ? { path: new URL(s.url).pathname, heading: s.heading } : null;
+        first ||= at;
+        if (at && at.path !== first.path && at.heading !== first.heading) { this.watching = null; return; }
+        if (s && !this.busy && turn === this.turn) {
+          if (s.kind === 'form') this.noticeChanges(s, true);
+          if (s.kind === 'submitted') { this.watching = null; await this.markSubmitted(); return; }
+        }
+      } catch { /* the page is moving, so look again later */ }
+      again();
+    };
+    again();
   }
   // Answers about gender, race, disability and so on are blacked out. If that can't be done, there is no picture.
   async shot(name) {
@@ -749,6 +818,7 @@ export class Harness {
   }
   // Only ever works when the user has switched auto-submit on themselves, and only if nothing looks off.
   async submit() {
+    this.watching = null;
     await this.browser();
     // An error can repeat an answer, so its words stay out of the log.
     const no = (why) => { this.log?.event('stopped before submit', why.map((w) => w.replace(/^(the page shows errors).*/s, '$1'))); return { state: 'not_submitted', why, message: 'Ask the user to check the Chrome window and press Submit themselves.' }; };

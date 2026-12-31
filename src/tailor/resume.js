@@ -31,17 +31,51 @@ const bag = (s) => new Set(tokens(s).filter((x) => x.kind !== 'break' && !x.join
 const covered = (line, words) => { const mine = [...bag(line)]; return mine.length === 0 || mine.filter((w) => words.has(w)).length >= mine.length * 0.8; };
 const squash = (s) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
+// Another resume than the one in the profile has its own lines under each job. They are only used when every line
+// under Experience clearly belongs to a job in the profile. Otherwise a line could end up under the wrong employer.
+export function jobsIn(lines, jobs) {
+  const from = lines.findIndex((l) => heading(l) === 'work');
+  if (from < 0) return { why: 'it has no Experience heading' };
+  const end = lines.findIndex((l, i) => i > from && heading(l)); const W = lines.slice(from + 1, end < 0 ? undefined : end);
+  const marks = W.some((l) => BULLET.test(l)); const has = (i, v) => i >= 0 && i < W.length && !BULLET.test(W[i]) && v && squash(W[i]).includes(squash(v));
+  const near = (i, test) => [i, i + 1, i - 1].find(test); const owner = new Map(); const starts = [];
+  for (const j of jobs) {
+    const i = W.findIndex((_, k) => has(k, j.company) && !owner.has(k) && near(k, (n) => has(n, j.title) && !owner.has(n)) !== undefined);
+    if (i < 0) { if (W.some((_, k) => has(k, j.company) && !owner.has(k))) return { why: `it describes ${j.company} differently from the profile` }; continue; }
+    const t = near(i, (n) => has(n, j.title) && !owner.has(n)); const span = [Math.min(i, t), Math.max(i, t)];
+    // Dates and the place are sometimes on a line of their own.
+    for (const n of [span[1] + 1, span[0] - 1]) if (W[n] && !BULLET.test(W[n]) && !owner.has(n) && W[n].length < 60 && (has(n, j.location) || /^[\p{L}.,\s]*\b(19|20)\d\d\b[\s\p{L}\d.,/–—-]*$/u.test(W[n]))) { span[0] = Math.min(span[0], n); span[1] = Math.max(span[1], n); }
+    for (let k = span[0]; k <= span[1]; k++) owner.set(k, j.id);
+    starts.push({ job: j, from: span[0], to: span[1] });
+  }
+  starts.sort((a, b) => a.from - b.from);
+  if (!starts.length || starts[0].from > 0) return { why: 'it lists a job that is not in the profile' };
+  const out = [];
+  for (const [n, s] of starts.entries()) {
+    const own = W.slice(s.to + 1, starts[n + 1]?.from); const mine = [];
+    for (const l of own) {
+      if (marks && !BULLET.test(l)) { if (!mine.length || YEAR.test(l) || l.length < 25) return { why: 'it lists a job that is not in the profile, or its lines could not be told apart' }; mine[mine.length - 1] += ` ${l}`; } // the rest of a long line
+      else if (!marks && YEAR.test(l)) return { why: 'it lists a job that is not in the profile, or its lines could not be told apart' };
+      else mine.push(bare(l));
+    }
+    out.push({ ...s.job, lines: mine.map((text, i) => ({ id: `${s.job.id}.${i + 1}`, text })) });
+  }
+  return { jobs: out };
+}
+
 // The original resume as blocks of lines, each with an id. Also says what could not be placed, so nothing goes missing quietly.
-export function outline(profile, text) {
-  const jobs = (profile.work || []).filter((w) => w.company).map((w, i) => ({
+export function outline(profile, text, { other = false } = {}) {
+  const all = join(text.split('\n').filter((x) => x.trim()));
+  let jobs = (profile.work || []).filter((w) => w.company).map((w, i) => ({
     id: `w${i + 1}`, title: w.title, company: w.company, location: w.location, from: w.from, to: w.current ? 'Present' : w.to,
     lines: (w.description || '').split('\n').map(bare).filter(Boolean).map((t, j) => ({ id: `w${i + 1}.${j + 1}`, text: t })),
   }));
-  const schools = (profile.education || []).filter((e) => e.school).map((e, i) => ({ id: `e${i + 1}`, ...e, lines: [] }));
+  if (other) { const own = jobsIn(all, jobs); if (own.why) throw new Error(`This resume can't be reworded, because ${own.why}. Send it as it is with use_original, or add what is missing to the profile.`); jobs = own.jobs; }
+  const schools = (profile.education || []).filter((e) => e.school && (!other || squash(text).includes(squash(e.school)))).map((e, i) => ({ id: `e${i + 1}`, ...e, lines: [] }));
   const known = bag([JSON.stringify(profile, (k, v) => (k === 'resume' ? undefined : v)), 'LinkedIn GitHub Website Portfolio Phone Email Present GPA'].join(' ').replace(/["{}[\]:,]|\\n/g, ' '));
   const sections = []; const not_placed = []; const order = [];
   let now = 'top'; let sec = null; let school = null;
-  for (const l of join(text.split('\n').filter((x) => x.trim()))) {
+  for (const l of all) {
     const kind = heading(l);
     if (kind) {
       now = kind; sec = null;
@@ -56,6 +90,7 @@ export function outline(profile, text) {
       else { if (!sec.entries.length) sec.entries.push({ lines: [] }); sec.entries.at(-1).lines.push(line); sec.marks ||= mark; }
       continue;
     }
+    if (now === 'work' && other) continue; // every line there already has its place
     if (now === 'education') {
       school = schools.find((s) => squash(l).includes(squash(s.school))) || school;
       if (!covered(l, known)) { if (school) school.lines.push({ id: `${school.id}.${school.lines.length + 1}`, text: bare(l) }); else not_placed.push(bare(l)); }
