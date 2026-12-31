@@ -63,7 +63,7 @@ export async function scheduleCommand(args, say, person) {
     const bad = notReady(plan); if (bad) throw new Error(bad);
     const s = loadSearch(); const auto = loadConfig().auto_submit;
     say(`\nThis runs ${sayDays(days)} at ${time} with ${NAMES[ai]}, while your computer is on and you are logged in. If it was asleep or off, it starts when you're back that day.`);
-    say(`Each time it looks for jobs for up to ${minutes} minutes, then works on the best ones, ${s.daily_cap} a day at most.`);
+    say(`Each time it looks for jobs for up to ${minutes} minutes, then works through the ones that fit${s.daily_cap ? `, ${s.daily_cap} a day at most` : ', for up to six hours. There is no limit on how many. To set one: opensubmit search --daily_cap 20'}.`);
     say(auto ? 'Auto-submit is ON: it sends applications while nobody is looking. Anything it isn\'t sure of waits for you.' : 'Auto-submit is off: it fills applications in and sends nothing. You finish them with "opensubmit finish".');
     if (ai === 'local' && auto) say('Models on your own computer make more mistakes, and nobody checks their answers before they are sent. Turning auto-submit off is safer.');
     if (ai === 'claude') say('It uses your Claude plan\'s normal limits, the same ones you use yourself.');

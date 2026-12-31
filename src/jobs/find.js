@@ -9,7 +9,7 @@ import { company, fold, placeFit, ruleOut, sameTitle, score, titleFit, yearsWork
 import { checkLink } from '../safety.js';
 import { covered } from './extra.js';
 import { allBoards, boardsOf, clean, gaps, jobsFromText, jobsWithoutLinks, neverOpen, readBoard, readPosting, urlKey } from './sources.js';
-import { loadSearch, need } from './search.js';
+import { cutoff, loadSearch, need } from './search.js';
 import { alertsGap } from './alerts.js';
 
 const HOUR = 36e5;
@@ -26,7 +26,7 @@ const idOf = (url) => crypto.createHash('sha1').update(urlKey(url)).digest('hex'
 const sameSearch = (s) => crypto.createHash('sha1').update(JSON.stringify([...s.titles].map((t) => t.toLowerCase()).sort())).digest('hex').slice(0, 12);
 
 const words = (s) => new Set(String(s || '').toLowerCase().split(/[^\p{L}]+/u).filter((x) => x.length > 2 && !['remote', 'usa', 'united', 'states', 'hybrid'].includes(x)));
-const placesMeet = (a, b) => { const x = words(a); const y = words(b); return !x.size || !y.size || [...x].some((w) => y.has(w)); };
+export const placesMeet = (a, b) => { const x = words(a); const y = words(b); return !x.size || !y.size || [...x].some((w) => y.has(w)); };
 // Adds jobs to the list. The same job seen in two places becomes one entry that names both,
 // and the employer's own link wins. Two openings on one employer's board always stay two.
 export function mergeJobs(list, found, now = Date.now()) {
@@ -170,7 +170,7 @@ export function judgeJobs({ jobs }) {
     for (const { id, fit, why } of jobs) { if (!list[id]) { unknown.push(id); continue; } list[id].fit = { score: Math.round(Math.max(0, Math.min(100, fit))), why: String(why || '').slice(0, 300), for: sig }; saved++; }
   });
   const all = ranked({ search });
-  return { saved, ...(unknown.length ? { not_on_the_list: unknown } : {}), good: all.filter((j) => j.judged && j.score >= search.match_threshold).length, not_judged_yet: all.filter((j) => !j.judged).length };
+  return { saved, ...(unknown.length ? { not_on_the_list: unknown } : {}), good: all.filter((j) => j.judged && j.score >= cutoff(search)).length, not_judged_yet: all.filter((j) => !j.judged).length };
 }
 
 // The list as the person should see it: everything that fits, best first.

@@ -8,7 +8,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opensubmit-'));
 let n = 0;
 beforeEach(() => { process.env.OPENSUBMIT_HOME = path.join(root, String(n++)); });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
-const { saveSearch } = await import('../src/jobs/search.js');
+const { cutoff, loadSearch, saveSearch } = await import('../src/jobs/search.js');
 const { placeFit, ruleOut, score, titleFit, yearsAsked, yearsWorked } = await import('../src/jobs/match.js');
 const { addFound, addFromFile, addFromText, coverage, judgeJobs, mergeJobs, ranked, startSearch } = await import('../src/jobs/find.js');
 const { bodyOf, boards, clean, jobsFromText, neverOpen, readPosting } = await import('../src/jobs/sources.js');
@@ -127,8 +127,8 @@ test('a LinkedIn alert is read without opening LinkedIn, and swaps in the employ
   assert.equal((await nextJob()).state, 'no_more_jobs'); // the LinkedIn-only one is never handed out
 });
 
-test('batches keep to the threshold, the daily cap and one title per company', async () => {
-  saveSearch({ ...want, daily_cap: 2, match_threshold: 70 });
+test('batches keep to the threshold, and to a limit when the person sets one', async () => {
+  saveSearch({ ...want, daily_cap: 2, company_cap: 1, match_threshold: 70 });
   const mk = (i, o) => job({ url: `https://job-boards.greenhouse.io/c${i}/jobs/${i}`, company: `Co ${i}`, board: 'ok', ...o });
   await run([board('ok')], async () => ({ jobs: [mk(1), mk(2, { posted: NOW - 9 * 864e5 }), mk(3, { posted: NOW - 20 * 864e5 }), mk(4, { company: 'Co 1', location: 'Pittsburgh, PA' }), mk(5, { description: 'Knitting. 12+ years of experience.' })] }));
   const a = await nextJob(); assert.equal(a.state, 'apply'); assert.equal(a.left_today, 1); assert.equal(a.auto_submit, false);
@@ -307,4 +307,35 @@ test('a small local model turns words into a search, and what it makes up is lef
   assert.deepEqual(r.problems, []); assert.deepEqual(r.search.places, ['Tulsa, OK']); assert.equal(r.search.min_salary, null); assert.deepEqual(r.search.skills, ['ICU']);
   saveSearch(want); await run([board('ok')], async () => ({ jobs: [job({ board: 'ok' })], partial: false }));
   assert.equal(await judgeLocally({}, { ask: async () => ({ missing: [], why: 'fits', fit: 88 }) }), 1); assert.equal(ranked()[0].score, 88);
+});
+
+test('with no limit set, every job that fits goes out, and the same job goes out once', async () => {
+  saveSearch(want); const mk = (i, o) => job({ url: `https://job-boards.greenhouse.io/c/jobs/${i}`, board: 'ok', ...o });
+  const jobs = Array.from({ length: 14 }, (_, i) => mk(i, { title: `Software Engineer, Team ${i}` }));
+  jobs.push(mk(20, { location: 'Pittsburgh, PA', title: 'Software Engineer' }), mk(21, { location: 'New York, NY', title: 'Software Engineer' }), mk(22, { location: 'New York', title: 'Software Engineer' }));
+  await run([board('ok')], async () => ({ jobs })); let n = 0;
+  for (;;) { const j = await nextJob(); if (j.state !== 'apply') { assert.equal(j.state, 'no_more_jobs'); break; } assert.equal(j.left_today, undefined); finishJob({ id: j.job.id, result: 'ready' }); n++; }
+  assert.equal(n, 16); // 14, one in Pittsburgh and one in New York
+});
+
+test('limits nobody chose are dropped from an older search, and chosen ones stay', () => {
+  const file = path.join(process.env.OPENSUBMIT_HOME, 'jobs/search.json'); fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ titles: ['Nurse'], daily_cap: 10, company_cap: 5 }));
+  assert.equal(loadSearch().daily_cap, null); assert.equal(loadSearch().company_cap, 5);
+  saveSearch({ daily_cap: 10 }); assert.equal(loadSearch().daily_cap, 10); assert.equal(loadSearch().version, undefined);
+  saveSearch({ daily_cap: 'none' }); assert.equal(loadSearch().daily_cap, null);
+  assert.equal(saveSearch({ daily_cap: 0 }).saved, false); assert.equal(saveSearch({ match_threshold: 10 }).saved, false);
+});
+
+test('stretching lowers the bar and reaches one level up, but not past what the person ruled out', async () => {
+  saveSearch({ ...want, levels: ['entry'], not_companies: ['Bad Co'] });
+  const mk = (i, o) => job({ url: `https://job-boards.greenhouse.io/c${i}/jobs/${i}`, company: `Co ${i}`, board: 'ok', ...o });
+  await run([board('ok')], async () => ({ jobs: [mk(1), mk(2), mk(3), mk(4, { title: 'Senior Software Engineer' }), mk(5, { title: 'Staff Software Engineer' }), mk(6, { company: 'Bad Co' })] }));
+  const id = (c) => ranked().find((j) => j.company === c).id;
+  judgeJobs({ jobs: [{ id: id('Co 1'), fit: 60, why: '' }, { id: id('Co 2'), fit: 45, why: '' }, { id: id('Co 3'), fit: 0, why: 'needs a license' }] });
+  const goes = () => { const s = loadSearch(); return ranked().filter((j) => j.score >= cutoff(s)).map((j) => j.company).sort(); };
+  assert.deepEqual(goes(), []);
+  saveSearch({ stretch: 'some' }); assert.deepEqual(goes(), ['Co 1', 'Co 4']);
+  saveSearch({ stretch: 'far' }); assert.deepEqual(goes(), ['Co 1', 'Co 2', 'Co 4']);
+  saveSearch({ match_threshold: 50 }); assert.equal(cutoff(loadSearch()), 40);
 });
